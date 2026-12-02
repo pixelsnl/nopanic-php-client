@@ -22,7 +22,11 @@ use Throwable;
 
 class Client
 {
-    private const OWN_NAMESPACE = 'NoPanic\\Client\\';
+    /**
+     * Derived from the namespace itself rather than written out, so it stays
+     * right in a bundled copy whose namespace has been given a prefix.
+     */
+    private const OWN_NAMESPACE = __NAMESPACE__.'\\';
 
     private FrameCollector $frames;
 

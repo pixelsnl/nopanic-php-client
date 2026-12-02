@@ -93,6 +93,7 @@ Explicit options win over environment variables. The options are documented in c
 | `errorLevels` | `E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_NOTICE & ~E_USER_NOTICE` | PHP error levels that are reported. |
 | `ignore` | `[]` | Exception classes (and their subclasses) that are not reported. |
 | `notifier` | `null` | Name of a package built on top of this one. See [Building on this package](#building-on-this-package). |
+| `clientVersion` | `null` | Version of this package to report, for a copy bundled without Composer metadata. By default it is read from Composer. |
 | `framework` | `php` | Framework name shown in NoPanic. |
 | `frameworkVersion` | `null` | Framework version shown in NoPanic. |
 
@@ -272,6 +273,8 @@ $client = NoPanic\Client\NoPanic::init([
 ]);
 ```
 
+A copy of this package that is bundled inside your package, for example with a prefixed namespace, cannot find its own version through Composer. Pass it as `clientVersion` (`'clientVersion' => '0.1.0'`) and the notifier shows that version.
+
 **Application frames.** By default a frame is part of the application when it lies in `applicationPath` and not in `vendor`. Replace that rule with a callable that receives the absolute file path:
 
 ```php
@@ -306,6 +309,18 @@ $client = new NoPanic\Client\Client(NoPanic\Client\Config::fromArray($options), 
 ```
 
 A client that you construct yourself is not registered in `NoPanic`, so call `report()`, `context()` and the other methods on that instance. To catch uncaught errors with it, call `NoPanic\Client\Handlers\ErrorHandlers::register($client)`.
+
+### Platforms with their own fatal handler
+
+Some platforms register a fatal error handler before NoPanic is loaded, such as WordPress and Magento. That handler runs first at shutdown, and it often ends the process (to show an error page or redirect) so that NoPanic's shutdown function never runs. The fatal error, and any report that was still waiting to be sent, would then be lost.
+
+Hand the error to NoPanic from inside that handler, before it shows anything:
+
+```php
+NoPanic\Client\Handlers\ErrorHandlers::handleFatal(error_get_last());
+```
+
+`handleFatal()` reports the fatal error right away and sends the deferred reports. It does nothing for an error that is not fatal or that was already reported, such as a rethrown uncaught exception, and NoPanic's own shutdown function skips the fatal afterwards, so it is reported once either way. It never throws.
 
 ## License
 

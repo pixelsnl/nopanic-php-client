@@ -138,3 +138,8 @@ it('is active in the prod stage that Symfony uses', function () {
 
     expect(Config::fromArray(['key' => 'k'])->isActive())->toBeTrue();
 });
+
+it('accepts a client version for bundled copies', function () {
+    expect(Config::fromArray(['clientVersion' => '0.1.0'])->clientVersion)->toBe('0.1.0')
+        ->and(Config::fromArray(['client_version' => '0.2.0'])->clientVersion)->toBe('0.2.0');
+});

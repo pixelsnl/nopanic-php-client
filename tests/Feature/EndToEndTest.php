@@ -5,9 +5,10 @@ use NoPanic\Client\Tests\Support\IngestServer;
 
 /**
  * @param  list<string>  $ini
+ * @param  array<string, string>  $environment
  * @return array{stdout: string, stderr: string, exitCode: int}
  */
-function runScript(string $name, IngestServer $server, array $ini = []): array
+function runScript(string $name, IngestServer $server, array $ini = [], array $environment = []): array
 {
     $command = [PHP_BINARY, '-d', 'display_errors=stderr'];
 
@@ -31,7 +32,7 @@ function runScript(string $name, IngestServer $server, array $ini = []): array
             'NOPANIC_ENDPOINT' => $server->url(),
             'NOPANIC_STAGE' => 'production',
             'TMPDIR' => $tempDir,
-        ]),
+        ], $environment),
     );
 
     expect($process)->toBeResource();
@@ -181,6 +182,36 @@ it('does not report a suppressed error when the previous handler ends the proces
         ->and($result['exitCode'])->toBe(1)
         ->and($result['stdout'])->toBe("error-page:quiet\n");
 });
+
+it('reports a fatal once when a fatal handler of the platform hands it over and ends the process', function (string $fatal, string $class, string $message) {
+    $result = runScript('handle-fatal.php', $this->server, ['memory_limit=16M'], ['NOPANIC_TEST_FATAL' => $fatal]);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe($class)
+        ->and($reports[0]['exception']['message'])->toContain($message)
+        ->and($result['stdout'])->toBe("error-page\n")
+        ->and($result['exitCode'])->toBe(1)
+        ->and($result['stderr'])->not->toContain('Warning:');
+})->with([
+    'undefined function' => ['undefined-function', 'Error', 'Call to undefined function'],
+    'out of memory' => ['out-of-memory', 'ErrorException', 'Allowed memory size'],
+]);
+
+it('reports a fatal once when a fatal handler of the platform hands it over and lets the shutdown continue', function (string $fatal, string $class, string $message) {
+    $result = runScript('handle-fatal-without-exit.php', $this->server, ['memory_limit=16M'], ['NOPANIC_TEST_FATAL' => $fatal]);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe($class)
+        ->and($reports[0]['exception']['message'])->toContain($message)
+        ->and($result['stdout'])->toBe("error-page\n")
+        ->and($result['exitCode'])->toBe(255)
+        ->and($result['stderr'])->not->toContain('Warning:');
+})->with([
+    'undefined function' => ['undefined-function', 'Error', 'Call to undefined function'],
+    'out of memory' => ['out-of-memory', 'ErrorException', 'Allowed memory size'],
+]);
 
 it('reports a warning and lets the script continue', function () {
     $result = runScript('warning.php', $this->server);

@@ -49,10 +49,10 @@ class ReportFactory
             return $this->packageVersion;
         }
 
-        $version = null;
+        $version = $this->config->clientVersion;
 
         try {
-            if (class_exists(InstalledVersions::class)) {
+            if ($version === null && class_exists(InstalledVersions::class)) {
                 $version = InstalledVersions::getPrettyVersion('nopanic/php');
             }
         } catch (Throwable) {

@@ -19,7 +19,14 @@ final class ErrorHandlers
 
     private const OUT_OF_MEMORY_HEADROOM = 5 * 1024 * 1024;
 
-    private const MEMORY_RESERVE = 32 * 1024;
+    /**
+     * Released at shutdown to make room for raising the limit. The first call of
+     * a function can make PHP add a 64 KB page to its arena for the function's
+     * run-time cache, so the reserve has to be larger than that page.
+     */
+    private const MEMORY_RESERVE = 96 * 1024;
+
+    private const OUT_OF_MEMORY_MESSAGE = 'Allowed memory size of';
 
     /**
      * Without ini_set the limit cannot be raised after an out-of-memory fatal, so
@@ -37,6 +44,16 @@ final class ErrorHandlers
     private static bool $isHandling = false;
 
     private static ?string $memoryReserve = null;
+
+    private static bool $memoryLimitRaised = false;
+
+    /**
+     * The last fatal error that was reported, so that handleFatal() and the
+     * shutdown function do not both report it.
+     *
+     * @var array{type: int, message: string, file: string, line: int}|null
+     */
+    private static ?array $reportedFatal = null;
 
     /**
      * The report for the error the previous error handler is handling right now.
@@ -143,31 +160,111 @@ final class ErrorHandlers
         }
 
         try {
-            $errorInFlight = self::$errorInFlight;
-            self::$errorInFlight = null;
-
             $error = error_get_last();
-            $fatal = $error !== null && ($error['type'] & self::FATAL_TYPES) !== 0 && ! self::describes($errorInFlight, $error) && ! self::wasAlreadyReported($error)
-                ? $error
-                : null;
 
-            // The previous error handler itself can run out of memory, so make room
-            // before sending any report.
-            if ($fatal !== null && str_starts_with($fatal['message'], 'Allowed memory size of')) {
+            // Calling a function for the first time takes memory too, so make
+            // room before anything else runs.
+            if ($error !== null && str_starts_with($error['message'], self::OUT_OF_MEMORY_MESSAGE)) {
                 self::raiseMemoryLimit();
             }
 
-            if ($errorInFlight !== null) {
-                self::report($errorInFlight, true);
-            }
-
-            if ($fatal !== null) {
-                self::report(new ErrorException($fatal['message'], 0, $fatal['type'], $fatal['file'], $fatal['line']), true);
-            }
-
-            self::$client?->flush();
+            self::reportFatalAndFlush(self::errorFrom($error));
         } catch (Throwable) {
         }
+    }
+
+    /**
+     * For platforms whose own fatal error handler runs before this shutdown
+     * function and can end the process, such as WordPress. Pass it the error that
+     * error_get_last() returns. It reports the fatal right away, sends the
+     * deferred reports, and keeps the shutdown function from reporting the same
+     * fatal again. An error that is not fatal, or that was reported already, is
+     * left alone.
+     *
+     * @param  array<array-key, mixed>|null  $error
+     */
+    public static function handleFatal(?array $error): void
+    {
+        try {
+            $fatal = self::errorFrom($error);
+
+            if ($fatal === null || ! self::isUnreportedFatal($fatal)) {
+                return;
+            }
+
+            if (self::$memoryReserve !== null) {
+                self::$memoryReserve = null;
+            }
+
+            if (str_starts_with($fatal['message'], self::OUT_OF_MEMORY_MESSAGE)) {
+                self::raiseMemoryLimit();
+            }
+
+            self::reportFatalAndFlush($fatal);
+        } catch (Throwable) {
+        }
+    }
+
+    /**
+     * Reports the error that the previous error handler was handling when the
+     * process ended and the fatal error, if any, then sends the deferred reports.
+     *
+     * @param  array{type: int, message: string, file: string, line: int}|null  $error
+     */
+    private static function reportFatalAndFlush(?array $error): void
+    {
+        $errorInFlight = self::$errorInFlight;
+        self::$errorInFlight = null;
+
+        $fatal = $error !== null && self::isUnreportedFatal($error) ? $error : null;
+
+        if ($fatal !== null) {
+            self::$reportedFatal = $fatal;
+        }
+
+        if ($errorInFlight !== null) {
+            self::report($errorInFlight, true);
+        }
+
+        if ($fatal !== null && ! self::describes($errorInFlight, $fatal)) {
+            self::report(new ErrorException($fatal['message'], 0, $fatal['type'], $fatal['file'], $fatal['line']), true);
+        }
+
+        self::$client?->flush();
+    }
+
+    /**
+     * @param  array{type: int, message: string, file: string, line: int}  $error
+     */
+    private static function isUnreportedFatal(array $error): bool
+    {
+        return ($error['type'] & self::FATAL_TYPES) !== 0
+            && $error !== self::$reportedFatal
+            && ! self::wasAlreadyReported($error);
+    }
+
+    /**
+     * Returns the error in the shape of error_get_last(), or null when it does not have that shape.
+     *
+     * @param  array<array-key, mixed>|null  $error
+     * @return array{type: int, message: string, file: string, line: int}|null
+     */
+    private static function errorFrom(?array $error): ?array
+    {
+        if ($error === null) {
+            return null;
+        }
+
+        $type = $error['type'] ?? null;
+        $message = $error['message'] ?? null;
+        $file = $error['file'] ?? null;
+        $line = $error['line'] ?? null;
+
+        if (! is_int($type) || ! is_string($message) || ! is_string($file) || ! is_int($line)) {
+            return null;
+        }
+
+        return ['type' => $type, 'message' => $message, 'file' => $file, 'line' => $line];
     }
 
     /**
@@ -184,13 +281,16 @@ final class ErrorHandlers
 
     /**
      * Building a report after an out-of-memory fatal needs more than the released
-     * reserve, so give the rest of the shutdown a little room.
+     * reserve, so give the rest of the shutdown a little room. The previous error
+     * handler itself can run out of memory too. Raises the limit once per process.
      */
     private static function raiseMemoryLimit(): void
     {
-        if (! self::canRaiseMemoryLimit()) {
+        if (self::$memoryLimitRaised || ! self::canRaiseMemoryLimit()) {
             return;
         }
+
+        self::$memoryLimitRaised = true;
 
         set_error_handler(static fn (): bool => true);
 

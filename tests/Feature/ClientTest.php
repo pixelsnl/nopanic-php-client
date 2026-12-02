@@ -5,6 +5,7 @@ use NoPanic\Client\Client;
 use NoPanic\Client\Config;
 use NoPanic\Client\Contracts\ContextProvider;
 use NoPanic\Client\Exceptions\TestException;
+use NoPanic\Client\Handlers\ErrorHandlers;
 use NoPanic\Client\Internal\OwnFailure;
 use NoPanic\Client\Store\MemoryStore;
 use NoPanic\Client\Tests\Support\FakeSender;
@@ -299,6 +300,51 @@ it('adds the package to a custom notifier', function () {
     $client->report(new RuntimeException('Boom'), true);
 
     expect($sender->payloads[0]['notifier'])->toBe('nopanic/wordpress 1.0.0 (nopanic/php '.expectedPackageVersion().')');
+});
+
+it('names the client version a bundled copy is given', function () {
+    [$client, $sender] = makeClient(['notifier' => 'nopanic/wordpress 1.0.0', 'clientVersion' => '0.1.0']);
+
+    $client->report(new RuntimeException('Boom'), true);
+
+    expect($sender->payloads[0]['notifier'])->toBe('nopanic/wordpress 1.0.0 (nopanic/php 0.1.0)');
+});
+
+it('sends a fatal that a platform hands over, together with the deferred reports', function () {
+    [$client, $sender] = makeClient();
+    ErrorHandlers::useClient($client);
+
+    $client->report(new RuntimeException('deferred'));
+    ErrorHandlers::handleFatal(['type' => E_ERROR, 'message' => 'handed over', 'file' => __FILE__, 'line' => 1]);
+
+    expect(array_column(array_column($sender->payloads, 'exception'), 'message'))->toBe(['handed over', 'deferred'])
+        ->and($sender->payloads[0]['exception']['class'])->toBe('ErrorException');
+});
+
+it('ignores a handed over error that is no fatal, is malformed or was sent already, without warnings', function () {
+    [$client, $sender] = makeClient();
+    ErrorHandlers::useClient($client);
+    $warnings = [];
+    set_error_handler(function (int $level, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+
+    try {
+        $fatal = ['type' => E_COMPILE_ERROR, 'message' => 'handed over twice', 'file' => __FILE__, 'line' => 2];
+        ErrorHandlers::handleFatal($fatal);
+        ErrorHandlers::handleFatal($fatal);
+        ErrorHandlers::handleFatal(['type' => E_WARNING, 'message' => 'no fatal', 'file' => __FILE__, 'line' => 3]);
+        ErrorHandlers::handleFatal(['message' => 'no type']);
+        ErrorHandlers::handleFatal(['type' => E_ERROR, 'message' => ['not a string'], 'file' => null, 'line' => '4']);
+        ErrorHandlers::handleFatal(null);
+    } finally {
+        restore_error_handler();
+    }
+
+    expect(array_column(array_column($sender->payloads, 'exception'), 'message'))->toBe(['handed over twice'])
+        ->and($warnings)->toBe([]);
 });
 
 it('names itself as notifier without a custom notifier', function () {

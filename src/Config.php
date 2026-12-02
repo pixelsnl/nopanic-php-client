@@ -77,6 +77,12 @@ final class Config
 
     public ?string $notifier = null;
 
+    /**
+     * The version of this package, for a copy that is bundled without Composer
+     * metadata, such as a prefixed copy inside a WordPress plugin.
+     */
+    public ?string $clientVersion = null;
+
     public string $framework = 'php';
 
     public ?string $frameworkVersion = null;
@@ -103,6 +109,7 @@ final class Config
         $config->applicationVersion = self::stringOption($options, 'applicationVersion') ?? self::environment('NOPANIC_APP_VERSION');
         $config->applicationPath = self::stringOption($options, 'applicationPath') ?? self::defaultApplicationPath();
         $config->notifier = self::stringOption($options, 'notifier');
+        $config->clientVersion = self::stringOption($options, 'clientVersion');
         $config->framework = self::stringOption($options, 'framework') ?? $config->framework;
         $config->frameworkVersion = self::stringOption($options, 'frameworkVersion');
 
