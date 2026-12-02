@@ -4,11 +4,14 @@ Send unhandled exceptions, errors and fatals from any PHP application to NoPanic
 
 ## Requirements
 
+* A NoPanic account and a project on [nopanic.app](https://nopanic.app)
 * PHP 8.2 or higher
 * `ext-json`
 * Optional: `ext-curl` (reports are sent with a short timeout, a stream based fallback is used without it), `ext-apcu` (shares rate limiting between requests) and `psr/log` (for `Psr3Logger`)
 
 ## Installation
+
+Before you install the package, [create an account on nopanic.app](https://nopanic.app/register) and add a project for your application. The project page shows the project key you need below.
 
 ```bash
 composer require nopanic/php
