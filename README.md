@@ -93,6 +93,7 @@ Explicit options win over environment variables. The options are documented in c
 | `errorLevels` | `E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_NOTICE & ~E_USER_NOTICE` | PHP error levels that are reported. |
 | `ignore` | `[]` | Exception classes (and their subclasses) that are not reported. |
 | `notifier` | `null` | Name of a package built on top of this one. See [Building on this package](#building-on-this-package). |
+| `clientVersion` | `null` | Version of this package to report, for a copy bundled without Composer metadata. By default it is read from Composer. |
 | `framework` | `php` | Framework name shown in NoPanic. |
 | `frameworkVersion` | `null` | Framework version shown in NoPanic. |
 
@@ -100,7 +101,7 @@ Options of the wrong type are ignored and the default is used.
 
 ### Rate limiting
 
-Each distinct error (class, file and line) is sent at most `reportsPerErrorPerMinute` times per minute. The counters live in APCu when it is available, otherwise in files in the system temp directory, and in memory when that directory cannot be written. The number of occurrences that were not sent is attached to the next report that does go out. A `429` response with a `Retry-After` header pauses sending for that many seconds (at most an hour). When NoPanic cannot be reached or does not answer in time, the process sends no further reports, so an unreachable endpoint delays a request or command at most once.
+Each distinct error (class, file and line) is sent at most `reportsPerErrorPerMinute` times per minute. The counters live in APCu when it is available, otherwise in files in the system temp directory, and in memory when that directory cannot be written. The number of occurrences that were not sent is attached to the next report that does go out. A `429` response with a `Retry-After` header pauses sending for that many seconds (at most an hour). When NoPanic cannot be reached or does not answer in time, the process sends no further reports and sending pauses for a minute, so an unreachable endpoint delays a request or command at most once and the requests during the outage are not delayed at all. Reports that come in while sending is paused are not sent.
 
 A report that is larger than 900000 bytes first loses its events, then the request body, and is not sent when it is still too large.
 
@@ -272,6 +273,8 @@ $client = NoPanic\Client\NoPanic::init([
 ]);
 ```
 
+A copy of this package that is bundled inside your package, for example with a prefixed namespace, cannot find its own version through Composer. Pass it as `clientVersion` (`'clientVersion' => '0.1.0'`) and the notifier shows that version.
+
 **Application frames.** By default a frame is part of the application when it lies in `applicationPath` and not in `vendor`. Replace that rule with a callable that receives the absolute file path:
 
 ```php
@@ -299,13 +302,25 @@ $client->addContextProvider(new RouteContext);
 
 Providers run after the built-in ones (environment, request, command) and override what they set. Values you set with `NoPanic::context()`, `user()` and `entryPoint()` win over providers.
 
-**Store and Sender.** `Contracts\Store` (`get`, `put`, `increment`, `pull`) holds the rate limit counters and the pause after a `429`. `Contracts\Sender` posts a body and returns a `Transport\Response`, or `null` on a network failure, and must never throw. Both can be passed to the `Client` constructor, which `NoPanic::init()` does not do for you:
+**Store and Sender.** `Contracts\Store` (`get`, `put`, `increment`, `pull`) holds the rate limit counters and the pause after a `429` or a network failure. `Contracts\Sender` posts a body and returns a `Transport\Response`, or `null` on a network failure, and must never throw. Both can be passed to the `Client` constructor, which `NoPanic::init()` does not do for you:
 
 ```php
 $client = new NoPanic\Client\Client(NoPanic\Client\Config::fromArray($options), $sender, $store);
 ```
 
 A client that you construct yourself is not registered in `NoPanic`, so call `report()`, `context()` and the other methods on that instance. To catch uncaught errors with it, call `NoPanic\Client\Handlers\ErrorHandlers::register($client)`.
+
+### Platforms with their own fatal handler
+
+Some platforms register a fatal error handler before NoPanic is loaded, such as WordPress and Magento. That handler runs first at shutdown, and it often ends the process (to show an error page or redirect) so that NoPanic's shutdown function never runs. The fatal error, and any report that was still waiting to be sent, would then be lost.
+
+Hand the error to NoPanic from inside that handler, before it shows anything:
+
+```php
+NoPanic\Client\Handlers\ErrorHandlers::handleFatal(error_get_last());
+```
+
+`handleFatal()` reports the fatal error right away, unless it is not fatal or was already reported (such as a rethrown uncaught exception). Either way it sends the reports that were still waiting, such as an `E_USER_ERROR` or a handled exception you reported earlier in the request. When NoPanic's own shutdown function runs afterwards, it sends neither again. It never throws.
 
 ## License
 

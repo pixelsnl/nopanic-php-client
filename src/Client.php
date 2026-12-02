@@ -22,7 +22,11 @@ use Throwable;
 
 class Client
 {
-    private const OWN_NAMESPACE = 'NoPanic\\Client\\';
+    /**
+     * Derived from the namespace itself rather than written out, so it stays
+     * right in a bundled copy whose namespace has been given a prefix.
+     */
+    private const OWN_NAMESPACE = __NAMESPACE__.'\\';
 
     private FrameCollector $frames;
 
@@ -60,6 +64,9 @@ class Client
 
     /** @var list<array{signature: string, payload: array<string, mixed>}> */
     private array $pending = [];
+
+    /** @var array<string, int> */
+    private array $pendingCounts = [];
 
     /** @var array<string, int> */
     private array $droppedBeforeSending = [];
@@ -108,14 +115,27 @@ class Client
                 return;
             }
 
-            $payload = $this->factory->make($exception, $this->collectContext(), $this->trail->all());
+            // Building the payload (frames, snippets, context) is the costly
+            // part, so a report that would be dropped is dropped before that.
             $signature = $exception::class.'|'.$exception->getFile().'|'.$exception->getLine();
 
             if ($sendNow || $this->isCli) {
-                $this->throttleAndSend($signature, $payload);
-            } else {
-                $this->defer($signature, $payload);
+                $suppressedCount = $this->throttle->attempt($signature);
+
+                if ($suppressedCount !== null) {
+                    $this->send($this->buildPayload($exception), $suppressedCount);
+                }
+
+                return;
             }
+
+            if ($this->hasReachedPendingCap($signature)) {
+                $this->droppedBeforeSending[$signature] = ($this->droppedBeforeSending[$signature] ?? 0) + 1;
+
+                return;
+            }
+
+            $this->defer($signature, $this->buildPayload($exception));
         } catch (Throwable) {
         } finally {
             $this->isReporting = false;
@@ -134,6 +154,7 @@ class Client
             $pending = $this->pending;
             $dropped = $this->droppedBeforeSending;
             $this->pending = [];
+            $this->pendingCounts = [];
             $this->droppedBeforeSending = [];
 
             foreach ($pending as $report) {
@@ -296,22 +317,25 @@ class Client
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function buildPayload(Throwable $exception): array
+    {
+        return $this->factory->make($exception, $this->collectContext(), $this->trail->all());
+    }
+
+    private function hasReachedPendingCap(string $signature): bool
+    {
+        return ($this->pendingCounts[$signature] ?? 0) >= max(1, $this->config->reportsPerErrorPerMinute);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      */
     private function defer(string $signature, array $payload): void
     {
-        $pendingWithSameSignature = count(array_filter(
-            $this->pending,
-            static fn (array $pending): bool => $pending['signature'] === $signature,
-        ));
-
-        if ($pendingWithSameSignature >= max(1, $this->config->reportsPerErrorPerMinute)) {
-            $this->droppedBeforeSending[$signature] = ($this->droppedBeforeSending[$signature] ?? 0) + 1;
-
-            return;
-        }
-
         $this->pending[] = ['signature' => $signature, 'payload' => $payload];
+        $this->pendingCounts[$signature] = ($this->pendingCounts[$signature] ?? 0) + 1;
 
         $this->registerShutdownFlush();
     }
@@ -345,10 +369,16 @@ class Client
     {
         $suppressedCount = $this->throttle->attempt($signature);
 
-        if ($suppressedCount === null) {
-            return;
+        if ($suppressedCount !== null) {
+            $this->send($payload, $suppressedCount);
         }
+    }
 
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function send(array $payload, int $suppressedCount): void
+    {
         $payload['suppressed_count'] = $suppressedCount;
 
         if ($this->beforeSend !== null) {

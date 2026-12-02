@@ -5,6 +5,7 @@ use NoPanic\Client\Client;
 use NoPanic\Client\Config;
 use NoPanic\Client\Contracts\ContextProvider;
 use NoPanic\Client\Exceptions\TestException;
+use NoPanic\Client\Handlers\ErrorHandlers;
 use NoPanic\Client\Internal\OwnFailure;
 use NoPanic\Client\Store\MemoryStore;
 use NoPanic\Client\Tests\Support\FakeSender;
@@ -301,6 +302,89 @@ it('adds the package to a custom notifier', function () {
     expect($sender->payloads[0]['notifier'])->toBe('nopanic/wordpress 1.0.0 (nopanic/php '.expectedPackageVersion().')');
 });
 
+it('names the client version a bundled copy is given', function () {
+    [$client, $sender] = makeClient(['notifier' => 'nopanic/wordpress 1.0.0', 'clientVersion' => '0.1.0']);
+
+    $client->report(new RuntimeException('Boom'), true);
+
+    expect($sender->payloads[0]['notifier'])->toBe('nopanic/wordpress 1.0.0 (nopanic/php 0.1.0)');
+});
+
+it('sends a fatal that a platform hands over, together with the deferred reports', function () {
+    [$client, $sender] = makeClient();
+    ErrorHandlers::useClient($client);
+
+    $client->report(new RuntimeException('deferred'));
+    ErrorHandlers::handleFatal(['type' => E_ERROR, 'message' => 'handed over', 'file' => __FILE__, 'line' => 1]);
+
+    expect(array_column(array_column($sender->payloads, 'exception'), 'message'))->toBe(['handed over', 'deferred'])
+        ->and($sender->payloads[0]['exception']['class'])->toBe('ErrorException');
+});
+
+it('sends the deferred reports once when the handed over error itself is not reported again', function () {
+    [$client, $sender] = makeClient();
+    ErrorHandlers::useClient($client);
+    $currentExceptionHandler = set_exception_handler(null);
+    restore_exception_handler();
+
+    // The exception handler reports an uncaught exception and rethrows it, which PHP turns into an "Uncaught ..." fatal.
+    $exception = new LogicException('went wrong');
+
+    try {
+        ErrorHandlers::handleException($exception);
+    } catch (LogicException) {
+    } finally {
+        set_exception_handler($currentExceptionHandler);
+    }
+
+    $uncaught = ['type' => E_ERROR, 'message' => "Uncaught LogicException: went wrong in {$exception->getFile()}:{$exception->getLine()}", 'file' => $exception->getFile(), 'line' => $exception->getLine()];
+    $userError = ['type' => E_USER_ERROR, 'message' => 'user error', 'file' => __FILE__, 'line' => 5];
+
+    $sentMessages = fn (): array => array_column(array_column($sender->payloads, 'exception'), 'message');
+
+    $client->report(new RuntimeException('deferred before the uncaught exception'));
+    ErrorHandlers::handleFatal($uncaught);
+
+    expect($sentMessages())->toBe(['went wrong', 'deferred before the uncaught exception']);
+
+    $client->report(new RuntimeException('deferred before the user error'));
+    ErrorHandlers::handleFatal($userError);
+
+    expect($sentMessages())->toBe(['went wrong', 'deferred before the uncaught exception', 'deferred before the user error']);
+
+    ErrorHandlers::handleFatal($uncaught);
+    ErrorHandlers::handleFatal($userError);
+    $client->flush();
+
+    expect($sentMessages())->toBe(['went wrong', 'deferred before the uncaught exception', 'deferred before the user error']);
+});
+
+it('does not report a handed over error that is no fatal, is malformed or was sent already, without warnings', function () {
+    [$client, $sender] = makeClient();
+    ErrorHandlers::useClient($client);
+    $warnings = [];
+    set_error_handler(function (int $level, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+
+    try {
+        $fatal = ['type' => E_COMPILE_ERROR, 'message' => 'handed over twice', 'file' => __FILE__, 'line' => 2];
+        ErrorHandlers::handleFatal($fatal);
+        ErrorHandlers::handleFatal($fatal);
+        ErrorHandlers::handleFatal(['type' => E_WARNING, 'message' => 'no fatal', 'file' => __FILE__, 'line' => 3]);
+        ErrorHandlers::handleFatal(['message' => 'no type']);
+        ErrorHandlers::handleFatal(['type' => E_ERROR, 'message' => ['not a string'], 'file' => null, 'line' => '4']);
+        ErrorHandlers::handleFatal(null);
+    } finally {
+        restore_error_handler();
+    }
+
+    expect(array_column(array_column($sender->payloads, 'exception'), 'message'))->toBe(['handed over twice'])
+        ->and($warnings)->toBe([]);
+});
+
 it('names itself as notifier without a custom notifier', function () {
     [$client, $sender] = makeClient();
 
@@ -320,4 +404,73 @@ it('does not report a report that is being reported', function () {
     $client->report(new RuntimeException('Boom'), true);
 
     expect($sender->payloads)->toHaveCount(1);
+});
+
+/**
+ * A context provider that counts how often a payload is built.
+ */
+function countingProvider(): ContextProvider
+{
+    return new class implements ContextProvider
+    {
+        public int $calls = 0;
+
+        public function provide(): array
+        {
+            $this->calls++;
+
+            return [];
+        }
+    };
+}
+
+it('builds a deferred payload only for the reports that fit under the per-error cap', function () {
+    [$client, $sender, $store] = makeClient();
+    $provider = countingProvider();
+    $client->addContextProvider($provider);
+    $make = fn () => new ErrorException('Undefined variable $x', 0, E_WARNING, __FILE__, 1);
+
+    foreach (range(1, 50) as $ignored) {
+        $client->report($make());
+    }
+
+    expect($provider->calls)->toBe(3);
+
+    $client->flush();
+
+    expect($sender->payloads)->toHaveCount(3);
+    expect(array_column($sender->payloads, 'suppressed_count'))->toBe([0, 0, 0]);
+    $signature = ErrorException::class.'|'.__FILE__.'|1';
+    expect($store->get('nopanic:skipped:'.sha1($signature)))->toBe(47);
+});
+
+it('builds a payload to send right away only when the throttle lets it through', function () {
+    [$client, $sender, $store] = makeClient([], true);
+    $provider = countingProvider();
+    $client->addContextProvider($provider);
+    $make = fn () => new ErrorException('Undefined variable $x', 0, E_WARNING, __FILE__, 1);
+
+    foreach (range(1, 50) as $ignored) {
+        $client->report($make());
+    }
+
+    expect($provider->calls)->toBe(3);
+    expect($sender->payloads)->toHaveCount(3);
+    $signature = ErrorException::class.'|'.__FILE__.'|1';
+    expect($store->get('nopanic:skipped:'.sha1($signature)))->toBe(47);
+});
+
+it('drops identical warnings cheaply', function () {
+    [$client] = makeClient();
+    $make = fn () => new ErrorException('Undefined variable $x', 0, E_WARNING, __FILE__, 1);
+    $exceptions = array_map(fn () => $make(), range(1, 10000));
+
+    $started = microtime(true);
+    foreach ($exceptions as $exception) {
+        $client->report($exception);
+    }
+    $elapsed = microtime(true) - $started;
+
+    // Building every payload took over a second here; dropping them takes a few milliseconds.
+    expect($elapsed)->toBeLessThan(0.2);
 });
