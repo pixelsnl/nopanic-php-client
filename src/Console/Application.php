@@ -137,12 +137,16 @@ final class Application
             return [];
         }
 
+        ob_start();
+
         try {
             $result = (static fn () => require $path)();
         } catch (Throwable $exception) {
             $this->output->error("Ignoring nopanic.php: {$exception->getMessage()}");
 
             return [];
+        } finally {
+            ob_end_clean();
         }
 
         if (! is_array($result)) {

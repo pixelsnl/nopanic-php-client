@@ -1,7 +1,9 @@
 <?php
 
+use NoPanic\Client\Config;
 use NoPanic\Client\Console\Application;
 use NoPanic\Client\Console\Output;
+use NoPanic\Client\Store\StoreFactory;
 use NoPanic\Client\Tests\Support\IngestServer;
 
 /**
@@ -54,17 +56,7 @@ afterEach(function () {
     $this->server->stop();
     putenv('TMPDIR');
 
-    foreach (glob($this->directory.'/{,.}*', GLOB_BRACE) ?: [] as $path) {
-        if (is_file($path)) {
-            unlink($path);
-        }
-    }
-
-    if (is_dir($this->directory.'/.git')) {
-        exec('rm -rf '.escapeshellarg($this->directory.'/.git'));
-    }
-
-    @rmdir($this->directory);
+    exec('rm -rf '.escapeshellarg($this->directory));
 });
 
 it('sends a test exception and shows the status', function () {
@@ -230,4 +222,36 @@ it('prints the help for bin/nopanic without arguments', function () {
         ->and($stdout)->toContain('Usage:')
         ->and(str_starts_with((string) file_get_contents(__DIR__.'/../../bin/nopanic'), "#!/usr/bin/env php\n"))->toBeTrue()
         ->and(is_executable(__DIR__.'/../../bin/nopanic'))->toBeTrue();
+});
+
+it('sends the test exception even while the shared store says sending is paused', function () {
+    putenv('NOPANIC_KEY=cli-key');
+    StoreFactory::make(Config::fromArray([]))->put('nopanic:paused-until', time() + 600, 600);
+
+    $result = runCli(['test'], $this->directory);
+
+    expect($result['exitCode'])->toBe(0)
+        ->and($result['stdout'])->toContain('HTTP 202')
+        ->and($this->server->requests())->toHaveCount(1);
+});
+
+it('ignores a nopanic.php with a parse error', function () {
+    file_put_contents($this->directory.'/nopanic.php', '<?php return [;');
+    putenv('NOPANIC_KEY=cli-key');
+
+    $result = runCli(['test'], $this->directory);
+
+    expect($result['exitCode'])->toBe(0)
+        ->and($result['stderr'])->toContain('Ignoring nopanic.php:')
+        ->and($result['stdout'])->not->toContain('Parse error');
+});
+
+it('uses a nopanic.php that echoes without letting the echo reach the output', function () {
+    file_put_contents($this->directory.'/nopanic.php', '<?php echo "noisy"; return ["key" => "file-key"];');
+
+    $result = runCli(['test'], $this->directory);
+
+    expect($result['exitCode'])->toBe(0)
+        ->and($result['stdout'])->not->toContain('noisy')
+        ->and($this->server->requests()[0]['headers']['x-nopanic-key'])->toBe('file-key');
 });

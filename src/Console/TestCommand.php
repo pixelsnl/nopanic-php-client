@@ -7,7 +7,7 @@ use NoPanic\Client\Exceptions\TestException;
 use NoPanic\Client\Report\ExceptionSerializer;
 use NoPanic\Client\Report\FrameCollector;
 use NoPanic\Client\Report\ReportFactory;
-use NoPanic\Client\Store\StoreFactory;
+use NoPanic\Client\Store\MemoryStore;
 use NoPanic\Client\Transport\Transport;
 
 final class TestCommand
@@ -28,7 +28,8 @@ final class TestCommand
 
         $factory = new ReportFactory($config, new ExceptionSerializer(new FrameCollector($config)));
         $payload = $factory->make(new TestException('This is a test exception from the NoPanic CLI.'));
-        $transport = new Transport($config, Transport::defaultSender(), StoreFactory::make($config));
+        // A fresh store, so a pause after a 429 in the app's store cannot swallow the diagnostic.
+        $transport = new Transport($config, Transport::defaultSender(), new MemoryStore);
 
         $status = $transport->sendReport($payload);
 
