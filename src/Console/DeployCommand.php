@@ -28,10 +28,12 @@ final class DeployCommand
         }
 
         $commit = $this->stringOption($options, 'commit') ?? $this->git(['rev-parse', 'HEAD']);
-        $version = $this->stringOption($options, 'version') ?? $this->git(['rev-parse', '--short', 'HEAD']);
+        $version = $this->stringOption($options, 'version')
+            ?? $config->applicationVersion
+            ?? $this->git(['rev-parse', '--short', 'HEAD']);
 
         if ($version === null) {
-            $this->output->error('No version. Pass --version or run this inside a git repository.');
+            $this->output->error('No version. Pass --version, set NOPANIC_APP_VERSION or run this inside a git repository.');
 
             return 1;
         }

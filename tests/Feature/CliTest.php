@@ -141,6 +141,24 @@ it('defaults the version and commit to the git commit', function () {
         ->and(strlen($body['version']))->toBeLessThan(40);
 });
 
+it('uses the application version for a deploy before the git commit', function () {
+    putenv('NOPANIC_KEY=cli-key');
+    putenv('NOPANIC_APP_VERSION=3.1.0');
+    runGit($this->directory, 'init', '--quiet');
+    runGit($this->directory, 'commit', '--quiet', '--allow-empty', '-m', 'first');
+
+    runCli(['deploy'], $this->directory);
+    runCli(['deploy', '--version=3.2.0'], $this->directory);
+    putenv('NOPANIC_APP_VERSION');
+    writeConfigFile($this->directory, ['application_version' => '3.3.0']);
+    runCli(['deploy'], $this->directory);
+
+    $bodies = array_map(fn (array $request) => json_decode($request['body'], true), $this->server->requests());
+
+    expect(array_column($bodies, 'version'))->toBe(['3.1.0', '3.2.0', '3.3.0'])
+        ->and($bodies[0]['commit'])->toMatch('/^[0-9a-f]{40}$/');
+});
+
 it('sends a null commit outside git when a version is given', function () {
     putenv('NOPANIC_KEY=cli-key');
 

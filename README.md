@@ -231,21 +231,27 @@ Record a deploy in your deploy script, so NoPanic can tell which release an erro
 vendor/bin/nopanic deploy
 ```
 
-Without options the commit is `git rev-parse HEAD` and the version `git rev-parse --short HEAD`, run in the current directory. Pass `--version` and `--commit` when git is not available:
+The version comes from `--version`, then the `applicationVersion` option (`NOPANIC_APP_VERSION`), then `git rev-parse --short HEAD`. The commit comes from `--commit`, then `git rev-parse HEAD`. Git runs in the current directory. Pass `--version` and `--commit` when git is not available:
 
 ```bash
 vendor/bin/nopanic deploy --version=1.4.2 --commit="$GIT_COMMIT"
 ```
 
-Set `NOPANIC_APP_VERSION` to the same version so reports carry it too.
+Set `NOPANIC_APP_VERSION` to the same version so reports carry it too. Like cron, a deploy script does not run with the environment of your web server, so set `NOPANIC_KEY` (and `NOPANIC_APP_VERSION`) in the script or put them in `nopanic.php`:
+
+```bash
+NOPANIC_KEY=np_your_key_here vendor/bin/nopanic deploy
+```
 
 ### Security sync
 
 NoPanic can check your dependencies against known vulnerabilities. Run this daily from cron, and optionally after a deploy:
 
 ```cron
-0 3 * * * cd /var/www/app && vendor/bin/nopanic security-sync
+0 3 * * * cd /var/www/app && NOPANIC_KEY=np_your_key_here vendor/bin/nopanic security-sync
 ```
+
+Cron does not inherit the environment of your web server, so pass `NOPANIC_KEY` on the crontab line as above, or put the key in a `nopanic.php` in the directory the command runs in.
 
 It sends the names and versions of the production packages from `composer.lock` and, when it exists, all packages from `package-lock.json` with the dev dependencies flagged (both files are read from `applicationPath`), plus the stage, PHP version, framework and application version. Nothing else leaves your server: no source code and no environment variables. It only sends when something changed since the last run or when the last run was more than 24 hours ago. Use `--force` to send regardless.
 
