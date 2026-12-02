@@ -105,7 +105,7 @@ A report that is larger than 900000 bytes first loses its events, then the reque
 
 * The exception class, message and stack trace with code snippets of your own code.
 * For web requests: the method, URL without query string, query parameters, headers, client IP, and the body when `sendRequestBody` is on. The entry point is `METHOD /path`, where numeric and UUID path segments are replaced with `{id}`.
-* For the command line: the arguments, with the value of sensitive options such as `--token=...` replaced. The entry point is the script and its first argument.
+* For the command line: the arguments, with the value of sensitive options such as `--token=...` and `--token ...` replaced. The entry point is the script and its first argument.
 * The user, when you set one and `sendUser` is on.
 * The events trail (see below).
 * PHP version, SAPI, operating system and memory limit.

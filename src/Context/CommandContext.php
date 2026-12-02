@@ -28,15 +28,16 @@ class CommandContext implements ContextProvider
             return [];
         }
 
-        $identifier = basename($this->argv[0]);
+        $argv = $this->maskArguments($this->argv);
+        $identifier = basename($argv[0]);
 
-        if (isset($this->argv[1])) {
-            $identifier .= ' '.$this->argv[1];
+        if (isset($argv[1])) {
+            $identifier .= ' '.$argv[1];
         }
 
         return [
             'attributes' => [
-                'command' => ['argv' => array_map([$this, 'maskArgument'], $this->argv)],
+                'command' => ['argv' => $argv],
             ],
             'entry_point' => [
                 'type' => 'cli',
@@ -45,6 +46,34 @@ class CommandContext implements ContextProvider
                 'url' => null,
             ],
         ];
+    }
+
+    /**
+     * Masks the value of a sensitive option, both as `--password=value` and as
+     * `--password value`.
+     *
+     * @param  list<string>  $arguments
+     * @return list<string>
+     */
+    protected function maskArguments(array $arguments): array
+    {
+        $masked = [];
+        $previousIsSensitiveOption = false;
+
+        foreach ($arguments as $argument) {
+            if ($previousIsSensitiveOption && ! str_starts_with($argument, '-')) {
+                $masked[] = $this->censor->mask();
+                $previousIsSensitiveOption = false;
+
+                continue;
+            }
+
+            $masked[] = $this->maskArgument($argument);
+            $previousIsSensitiveOption = preg_match('/^--?([^=]+)$/', $argument, $matches) === 1
+                && $this->censor->isSensitiveName($matches[1]);
+        }
+
+        return $masked;
     }
 
     protected function maskArgument(string $argument): string

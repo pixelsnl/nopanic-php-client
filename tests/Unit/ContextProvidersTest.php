@@ -83,6 +83,16 @@ it('describes a command and masks sensitive options', function () {
         ->and($result['attributes']['command']['argv'])->toBe(['bin/import', 'orders', '--password=[censored]', '--limit=5']);
 });
 
+it('masks the value of a sensitive option that is passed as the next argument', function () {
+    $censor = new Censor(Config::fromArray());
+    $argv = ['bin/import', '--password', 'geheim', '--token', '--force', '--limit', '5', '--secret', 'abc', 'orders'];
+
+    expect((new CommandContext($censor, $argv, true))->provide()['attributes']['command']['argv'])
+        ->toBe(['bin/import', '--password', '[censored]', '--token', '--force', '--limit', '5', '--secret', '[censored]', 'orders'])
+        ->and((new CommandContext($censor, ['bin/import', '--token=geheim'], true))->provide()['entry_point']['identifier'])
+        ->toBe('import --token=[censored]');
+});
+
 it('uses only the script name for a command without arguments', function () {
     $censor = new Censor(Config::fromArray());
 
