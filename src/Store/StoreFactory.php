@@ -12,19 +12,29 @@ final class StoreFactory
         return new GuardedStore(self::choose($config, $directory));
     }
 
+    public static function apcuPrefix(Config $config): string
+    {
+        return 'nopanic:'.self::projectHash($config).':';
+    }
+
     private static function choose(Config $config, ?string $directory): Store
     {
         if (ApcuStore::isAvailable()) {
-            return new ApcuStore;
+            return new ApcuStore(self::apcuPrefix($config));
         }
 
-        $directory ??= sys_get_temp_dir().'/nopanic-'.substr(sha1((string) $config->key), 0, 12);
+        $directory ??= sys_get_temp_dir().'/nopanic-'.self::projectHash($config);
 
         if (! self::isUsable($directory)) {
             return new MemoryStore;
         }
 
         return new FileStore($directory);
+    }
+
+    private static function projectHash(Config $config): string
+    {
+        return substr(sha1((string) $config->key), 0, 12);
     }
 
     private static function isUsable(string $directory): bool

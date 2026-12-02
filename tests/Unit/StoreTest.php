@@ -231,3 +231,11 @@ it('falls back to a memory store when the directory is not writable', function (
 it('only uses apcu when the extension is enabled', function () {
     expect(ApcuStore::isAvailable())->toBe(function_exists('apcu_enabled') && apcu_enabled());
 });
+
+it('scopes apcu keys to the project, because apcu is shared by every site on the server', function () {
+    $prefix = StoreFactory::apcuPrefix(Config::fromArray(['key' => 'project-a']));
+
+    expect($prefix)->toBe('nopanic:'.substr(sha1('project-a'), 0, 12).':')
+        ->and(StoreFactory::apcuPrefix(Config::fromArray(['key' => 'project-b'])))->not->toBe($prefix)
+        ->and((new ApcuStore($prefix))->prefixedKey('nopanic:paused-until'))->toBe($prefix.'nopanic:paused-until');
+});
