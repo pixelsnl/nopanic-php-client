@@ -123,6 +123,18 @@ it('reports a fatal error from the shutdown function as an ErrorException', func
         ->and($result['stdout'])->toBe('');
 });
 
+it('reports running out of memory through many small allocations without a fatal of its own', function () {
+    $result = runScript('out-of-memory.php', $this->server, ['memory_limit=16M']);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe('ErrorException')
+        ->and($reports[0]['exception']['message'])->toContain('Allowed memory size')
+        ->and($result['exitCode'])->toBe(255)
+        ->and($result['stderr'])->toContain('Allowed memory size')
+        ->and($result['stderr'])->not->toContain(dirname(__DIR__, 2).'/src/');
+});
+
 it('reports a warning and lets the script continue', function () {
     $result = runScript('warning.php', $this->server);
     $reports = receivedReports($this->server);

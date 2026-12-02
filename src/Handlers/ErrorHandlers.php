@@ -17,6 +17,8 @@ final class ErrorHandlers
 
     private const MAX_REMEMBERED_EXCEPTIONS = 20;
 
+    private const OUT_OF_MEMORY_HEADROOM = 5 * 1024 * 1024;
+
     private static bool $registered = false;
 
     private static ?Client $client = null;
@@ -111,12 +113,52 @@ final class ErrorHandlers
             $error = error_get_last();
 
             if ($error !== null && ($error['type'] & self::FATAL_TYPES) !== 0 && ! self::wasAlreadyReported($error)) {
+                if (str_starts_with($error['message'], 'Allowed memory size of')) {
+                    self::raiseMemoryLimit();
+                }
+
                 self::report(new ErrorException($error['message'], 0, $error['type'], $error['file'], $error['line']), true);
             }
 
             self::$client?->flush();
         } catch (Throwable) {
         }
+    }
+
+    /**
+     * Building a report after an out-of-memory fatal needs more than the released
+     * reserve, so give the rest of the shutdown a little room.
+     */
+    private static function raiseMemoryLimit(): void
+    {
+        $limit = self::bytes((string) ini_get('memory_limit'));
+
+        if ($limit === null || $limit <= 0) {
+            return;
+        }
+
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            ini_set('memory_limit', (string) ($limit + self::OUT_OF_MEMORY_HEADROOM));
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
+     * Converts a memory_limit value such as "128M" to bytes. Returns null for an
+     * unlimited (-1) or unreadable value.
+     */
+    private static function bytes(string $value): ?int
+    {
+        if (preg_match('/^\s*(\d+)\s*([kmg]?)\s*$/i', $value, $matches) !== 1) {
+            return null;
+        }
+
+        $multipliers = ['' => 1, 'k' => 1024, 'm' => 1024 ** 2, 'g' => 1024 ** 3];
+
+        return (int) $matches[1] * $multipliers[strtolower($matches[2])];
     }
 
     private static function shouldReportError(int $level, string $file): bool
