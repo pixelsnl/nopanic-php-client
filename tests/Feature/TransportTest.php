@@ -175,7 +175,7 @@ it('waits for an unreachable endpoint only once per process', function (Sender $
     expect(microtime(true) - $started)->toBeLessThan(2.5);
 })->with('senders');
 
-it('skips further reports after a network failure but keeps posting for the cli', function () {
+it('skips further reports after a network failure, also for a new transport on the same store, but keeps posting for the cli', function () {
     $sender = new class implements Sender
     {
         /** @var list<string> */
@@ -197,10 +197,39 @@ it('skips further reports after a network failure but keeps posting for the cli'
 
     expect($sender->urls)->toBe(['http://127.0.0.1:1/api/v1/reports', 'http://127.0.0.1:1/api/v1/deploys']);
 
-    // The failure is remembered in memory only, not in the shared store.
+    // The next request skips sending during the outage as well.
     (new Transport(transportConfig('http://127.0.0.1:1/api/v1/reports'), $sender, $store))->sendReport(['a' => 4]);
 
-    expect($sender->urls)->toHaveCount(3);
+    expect($sender->urls)->toHaveCount(2);
+});
+
+it('tries again a minute after a network failure', function () {
+    $sender = new class implements Sender
+    {
+        public int $calls = 0;
+
+        public function send(string $url, array $headers, string $body, float $timeoutSeconds): ?Response
+        {
+            $this->calls++;
+
+            return null;
+        }
+    };
+    $store = new MemoryStore;
+    $now = 1_000_000;
+    $clock = function () use (&$now): int {
+        return $now;
+    };
+    $config = transportConfig('http://127.0.0.1:1/api/v1/reports');
+
+    (new Transport($config, $sender, $store, $clock))->sendReport(['a' => 1]);
+    $now += 59;
+    (new Transport($config, $sender, $store, $clock))->sendReport(['a' => 2]);
+    expect($sender->calls)->toBe(1);
+
+    $now += 1;
+    (new Transport($config, $sender, $store, $clock))->sendReport(['a' => 3]);
+    expect($sender->calls)->toBe(2);
 });
 
 it('never throws when the sender throws', function () {

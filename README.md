@@ -101,7 +101,7 @@ Options of the wrong type are ignored and the default is used.
 
 ### Rate limiting
 
-Each distinct error (class, file and line) is sent at most `reportsPerErrorPerMinute` times per minute. The counters live in APCu when it is available, otherwise in files in the system temp directory, and in memory when that directory cannot be written. The number of occurrences that were not sent is attached to the next report that does go out. A `429` response with a `Retry-After` header pauses sending for that many seconds (at most an hour). When NoPanic cannot be reached or does not answer in time, the process sends no further reports, so an unreachable endpoint delays a request or command at most once.
+Each distinct error (class, file and line) is sent at most `reportsPerErrorPerMinute` times per minute. The counters live in APCu when it is available, otherwise in files in the system temp directory, and in memory when that directory cannot be written. The number of occurrences that were not sent is attached to the next report that does go out. A `429` response with a `Retry-After` header pauses sending for that many seconds (at most an hour). When NoPanic cannot be reached or does not answer in time, the process sends no further reports and sending pauses for a minute, so an unreachable endpoint delays a request or command at most once and the requests during the outage are not delayed at all. Reports that come in while sending is paused are not sent.
 
 A report that is larger than 900000 bytes first loses its events, then the request body, and is not sent when it is still too large.
 
@@ -302,7 +302,7 @@ $client->addContextProvider(new RouteContext);
 
 Providers run after the built-in ones (environment, request, command) and override what they set. Values you set with `NoPanic::context()`, `user()` and `entryPoint()` win over providers.
 
-**Store and Sender.** `Contracts\Store` (`get`, `put`, `increment`, `pull`) holds the rate limit counters and the pause after a `429`. `Contracts\Sender` posts a body and returns a `Transport\Response`, or `null` on a network failure, and must never throw. Both can be passed to the `Client` constructor, which `NoPanic::init()` does not do for you:
+**Store and Sender.** `Contracts\Store` (`get`, `put`, `increment`, `pull`) holds the rate limit counters and the pause after a `429` or a network failure. `Contracts\Sender` posts a body and returns a `Transport\Response`, or `null` on a network failure, and must never throw. Both can be passed to the `Client` constructor, which `NoPanic::init()` does not do for you:
 
 ```php
 $client = new NoPanic\Client\Client(NoPanic\Client\Config::fromArray($options), $sender, $store);

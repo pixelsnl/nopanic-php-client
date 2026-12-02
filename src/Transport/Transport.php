@@ -14,6 +14,8 @@ final class Transport
 
     private const PAUSE_KEY = 'nopanic:paused-until';
 
+    private const NETWORK_FAILURE_PAUSE_SECONDS = 60;
+
     private int $pausedUntil = 0;
 
     private bool $isUnreachable = false;
@@ -62,8 +64,10 @@ final class Transport
 
             if ($response === null) {
                 // A network failure or timeout: do not let every further report
-                // of this process wait for the endpoint as well.
+                // of this process, nor of the next requests during the outage,
+                // wait for the endpoint as well.
                 $this->isUnreachable = true;
+                $this->pauseFor(self::NETWORK_FAILURE_PAUSE_SECONDS);
 
                 return null;
             }
