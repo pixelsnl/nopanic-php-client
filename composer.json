@@ -28,6 +28,9 @@
             "NoPanic\\Client\\Tests\\": "tests/"
         }
     },
+    "bin": [
+        "bin/nopanic"
+    ],
     "scripts": {
         "test": "vendor/bin/pest",
         "format": "vendor/bin/pint",
