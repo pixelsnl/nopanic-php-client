@@ -8,15 +8,17 @@ class EnvironmentContext implements ContextProvider
 {
     public function provide(): array
     {
-        return [
-            'attributes' => [
-                'environment' => [
-                    'php_version' => PHP_VERSION,
-                    'sapi' => PHP_SAPI,
-                    'os' => PHP_OS_FAMILY,
-                    'memory_limit' => ini_get('memory_limit'),
-                ],
-            ],
+        $environment = [
+            'php_version' => PHP_VERSION,
+            'sapi' => PHP_SAPI,
+            'os' => PHP_OS_FAMILY,
         ];
+
+        // ini_get can be listed in disable_functions.
+        if (function_exists('ini_get')) {
+            $environment['memory_limit'] = ini_get('memory_limit');
+        }
+
+        return ['attributes' => ['environment' => $environment]];
     }
 }

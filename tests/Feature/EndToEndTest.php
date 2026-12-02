@@ -135,6 +135,38 @@ it('reports running out of memory through many small allocations without a fatal
         ->and($result['stderr'])->not->toContain(dirname(__DIR__, 2).'/src/');
 });
 
+it('reports running out of memory when ini_set and ini_get are disabled', function () {
+    $result = runScript('out-of-memory.php', $this->server, ['memory_limit=16M', 'disable_functions=ini_set,ini_get']);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['message'])->toContain('Allowed memory size')
+        ->and($reports[0]['attributes']['environment']['php_version'])->toBe(PHP_VERSION)
+        ->and($reports[0]['attributes']['environment'])->not->toHaveKey('memory_limit')
+        ->and($result['exitCode'])->toBe(255)
+        ->and($result['stderr'])->not->toContain(dirname(__DIR__, 2).'/src/');
+});
+
+it('reports an error once when the previous handler ends the process', function () {
+    $result = runScript('exiting-handler.php', $this->server);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe('ErrorException')
+        ->and($reports[0]['exception']['message'])->toBe('careful now')
+        ->and($result['exitCode'])->toBe(1)
+        ->and($result['stdout'])->toBe("error-page:careful now\n")
+        ->and($result['stderr'])->toBe('');
+});
+
+it('does not report a suppressed error when the previous handler ends the process', function () {
+    $result = runScript('exiting-handler-suppressed.php', $this->server);
+
+    expect($this->server->requests())->toBe([])
+        ->and($result['exitCode'])->toBe(1)
+        ->and($result['stdout'])->toBe("error-page:quiet\n");
+});
+
 it('reports a warning and lets the script continue', function () {
     $result = runScript('warning.php', $this->server);
     $reports = receivedReports($this->server);
@@ -162,7 +194,7 @@ it('skips suppressed and masked errors but still calls the previous handler', fu
         ->and($result['stdout'])->toBe("previous:quiet\nprevious:old\ndone\n");
 });
 
-it('calls the previous error and exception handlers after reporting', function () {
+it('reports an error and an exception once each and still calls the previous handlers', function () {
     $result = runScript('previous-handler.php', $this->server);
     $reports = receivedReports($this->server);
 

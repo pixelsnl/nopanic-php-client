@@ -19,6 +19,14 @@ final class ErrorHandlers
 
     private const OUT_OF_MEMORY_HEADROOM = 5 * 1024 * 1024;
 
+    private const MEMORY_RESERVE = 32 * 1024;
+
+    /**
+     * Without ini_set the limit cannot be raised after an out-of-memory fatal, so
+     * the reserve alone has to leave room for building and sending the report.
+     */
+    private const MEMORY_RESERVE_WITHOUT_RAISE = 128 * 1024;
+
     private static bool $registered = false;
 
     private static ?Client $client = null;
@@ -29,6 +37,13 @@ final class ErrorHandlers
     private static bool $isHandling = false;
 
     private static ?string $memoryReserve = null;
+
+    /**
+     * The report for the error the previous error handler is handling right now.
+     * It is cleared when that handler returns or throws, so it is still set at
+     * shutdown only when the handler ended the process.
+     */
+    private static ?ErrorException $errorInFlight = null;
 
     /** @var (callable(int, string, string, int): mixed)|null */
     private static $previousErrorHandler = null;
@@ -53,7 +68,7 @@ final class ErrorHandlers
         }
 
         self::$registered = true;
-        self::$memoryReserve = str_repeat(' ', 32 * 1024);
+        self::$memoryReserve = str_repeat(' ', self::canRaiseMemoryLimit() ? self::MEMORY_RESERVE : self::MEMORY_RESERVE_WITHOUT_RAISE);
 
         /** @var (callable(int, string, string, int): mixed)|null $previousError */
         $previousError = set_error_handler([self::class, 'handleError']);
@@ -69,18 +84,30 @@ final class ErrorHandlers
     /**
      * The previous handler runs first. When it converts the error to an exception,
      * that exception is left to the app: the exception handler reports it if it
-     * ends uncaught, and nothing is reported when the app catches it.
+     * ends uncaught, and nothing is reported when the app catches it. When it ends
+     * the process, the shutdown function reports the error instead.
      */
     public static function handleError(int $level, string $message, string $file = '', int $line = 0): mixed
     {
+        $exception = self::isReportableError($level, $file) ? new ErrorException($message, 0, $level, $file, $line) : null;
         $previous = self::$previousErrorHandler;
-        $result = $previous === null ? false : $previous($level, $message, $file, $line);
+        $result = false;
 
-        try {
-            if (self::shouldReportError($level, $file)) {
-                self::report(new ErrorException($message, 0, $level, $file, $line), false);
+        if ($previous !== null) {
+            self::$errorInFlight = $exception;
+
+            try {
+                $result = $previous($level, $message, $file, $line);
+            } finally {
+                self::$errorInFlight = null;
             }
-        } catch (Throwable) {
+        }
+
+        if ($exception !== null) {
+            try {
+                self::report($exception, false);
+            } catch (Throwable) {
+            }
         }
 
         return $result;
@@ -116,9 +143,16 @@ final class ErrorHandlers
         }
 
         try {
+            $errorInFlight = self::$errorInFlight;
+            self::$errorInFlight = null;
+
+            if ($errorInFlight !== null) {
+                self::report($errorInFlight, true);
+            }
+
             $error = error_get_last();
 
-            if ($error !== null && ($error['type'] & self::FATAL_TYPES) !== 0 && ! self::wasAlreadyReported($error)) {
+            if ($error !== null && ($error['type'] & self::FATAL_TYPES) !== 0 && ! self::describes($errorInFlight, $error) && ! self::wasAlreadyReported($error)) {
                 if (str_starts_with($error['message'], 'Allowed memory size of')) {
                     self::raiseMemoryLimit();
                 }
@@ -132,24 +166,47 @@ final class ErrorHandlers
     }
 
     /**
+     * @param  array{type: int, message: string, file: string, line: int}  $error
+     */
+    private static function describes(?ErrorException $exception, array $error): bool
+    {
+        return $exception !== null
+            && $exception->getSeverity() === $error['type']
+            && $exception->getMessage() === $error['message']
+            && $exception->getFile() === $error['file']
+            && $exception->getLine() === $error['line'];
+    }
+
+    /**
      * Building a report after an out-of-memory fatal needs more than the released
      * reserve, so give the rest of the shutdown a little room.
      */
     private static function raiseMemoryLimit(): void
     {
-        $limit = self::bytes((string) ini_get('memory_limit'));
-
-        if ($limit === null || $limit <= 0) {
+        if (! self::canRaiseMemoryLimit()) {
             return;
         }
 
         set_error_handler(static fn (): bool => true);
 
         try {
-            ini_set('memory_limit', (string) ($limit + self::OUT_OF_MEMORY_HEADROOM));
+            $limit = self::bytes((string) ini_get('memory_limit'));
+
+            if ($limit !== null && $limit > 0) {
+                ini_set('memory_limit', (string) ($limit + self::OUT_OF_MEMORY_HEADROOM));
+            }
+        } catch (Throwable) {
         } finally {
             restore_error_handler();
         }
+    }
+
+    /**
+     * Both functions can be listed in disable_functions.
+     */
+    private static function canRaiseMemoryLimit(): bool
+    {
+        return function_exists('ini_get') && function_exists('ini_set');
     }
 
     /**
@@ -165,6 +222,15 @@ final class ErrorHandlers
         $multipliers = ['' => 1, 'k' => 1024, 'm' => 1024 ** 2, 'g' => 1024 ** 3];
 
         return (int) $matches[1] * $multipliers[strtolower($matches[2])];
+    }
+
+    private static function isReportableError(int $level, string $file): bool
+    {
+        try {
+            return self::shouldReportError($level, $file);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     private static function shouldReportError(int $level, string $file): bool
