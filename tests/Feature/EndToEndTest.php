@@ -172,6 +172,26 @@ it('does not let PHP handle an error the previous handler returned null for', fu
         ->and($result['stderr'])->not->toContain('Warning:');
 });
 
+it('reports an error that a previous handler converts to an uncaught exception once', function () {
+    $result = runScript('converting-handler-uncaught.php', $this->server);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe('ErrorException')
+        ->and($reports[0]['exception']['message'])->toBe('converted')
+        ->and($result['exitCode'])->toBe(255)
+        ->and($result['stdout'])->toBe('')
+        ->and($result['stderr'])->toContain('Uncaught ErrorException: converted');
+});
+
+it('does not report an error that a previous handler converts to an exception the app catches', function () {
+    $result = runScript('converting-handler-caught.php', $this->server);
+
+    expect($this->server->requests())->toBe([])
+        ->and($result['exitCode'])->toBe(0)
+        ->and($result['stdout'])->toBe("caught:converted\n");
+});
+
 it('reports through the most recent client when init is called again', function () {
     $result = runScript('reinit-inactive.php', $this->server);
 

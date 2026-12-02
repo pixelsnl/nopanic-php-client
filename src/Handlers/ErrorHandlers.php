@@ -66,8 +66,16 @@ final class ErrorHandlers
         register_shutdown_function([self::class, 'handleShutdown']);
     }
 
+    /**
+     * The previous handler runs first. When it converts the error to an exception,
+     * that exception is left to the app: the exception handler reports it if it
+     * ends uncaught, and nothing is reported when the app catches it.
+     */
     public static function handleError(int $level, string $message, string $file = '', int $line = 0): mixed
     {
+        $previous = self::$previousErrorHandler;
+        $result = $previous === null ? false : $previous($level, $message, $file, $line);
+
         try {
             if (self::shouldReportError($level, $file)) {
                 self::report(new ErrorException($message, 0, $level, $file, $line), false);
@@ -75,9 +83,7 @@ final class ErrorHandlers
         } catch (Throwable) {
         }
 
-        $previous = self::$previousErrorHandler;
-
-        return $previous === null ? false : $previous($level, $message, $file, $line);
+        return $result;
     }
 
     public static function handleException(Throwable $exception): void
