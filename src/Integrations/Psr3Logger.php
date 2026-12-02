@@ -26,15 +26,18 @@ class Psr3Logger implements LoggerInterface
     }
 
     /**
+     * Untyped parameters keep this compatible with psr/log 1, 2 and 3.
+     *
      * @param  mixed  $level
+     * @param  mixed  $message
      * @param  array<array-key, mixed>  $context
      */
-    public function log($level, string|Stringable $message, array $context = []): void
+    public function log($level, $message, array $context = []): void
     {
         try {
             $this->client->event('log', [
                 'level' => is_scalar($level) || $level instanceof Stringable ? (string) $level : 'unknown',
-                'message' => $this->interpolate((string) $message, $this->censor->values($context)),
+                'message' => $this->interpolate(is_string($message) || $message instanceof Stringable ? (string) $message : '', $this->censor->values($context)),
             ]);
         } catch (Throwable) {
             // A logger must never break the application.

@@ -68,3 +68,15 @@ it('accepts any level without throwing', function () {
         ['level' => '5', 'message' => 'Stringable'],
     ]);
 });
+
+it('does not throw on a message that is neither a string nor stringable', function () {
+    [$logger, $events] = makeLogger();
+
+    $logger->log('error', ['not', 'a string']);
+    $logger->log('error', 42);
+
+    expect($events())->toBe([
+        ['level' => 'error', 'message' => ''],
+        ['level' => 'error', 'message' => ''],
+    ]);
+});

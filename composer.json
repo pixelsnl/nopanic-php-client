@@ -16,7 +16,7 @@
     "suggest": {
         "ext-curl": "Sends reports with a short timeout.",
         "ext-apcu": "Shares rate limiting between requests.",
-        "psr/log": "Report errors that are logged through a PSR-3 logger."
+        "psr/log": "Report errors that are logged through a PSR-3 logger (psr/log versions 1, 2 and 3 are supported)."
     },
     "autoload": {
         "psr-4": {
