@@ -321,7 +321,45 @@ it('sends a fatal that a platform hands over, together with the deferred reports
         ->and($sender->payloads[0]['exception']['class'])->toBe('ErrorException');
 });
 
-it('ignores a handed over error that is no fatal, is malformed or was sent already, without warnings', function () {
+it('sends the deferred reports once when the handed over error itself is not reported again', function () {
+    [$client, $sender] = makeClient();
+    ErrorHandlers::useClient($client);
+    $currentExceptionHandler = set_exception_handler(null);
+    restore_exception_handler();
+
+    // The exception handler reports an uncaught exception and rethrows it, which PHP turns into an "Uncaught ..." fatal.
+    $exception = new LogicException('went wrong');
+
+    try {
+        ErrorHandlers::handleException($exception);
+    } catch (LogicException) {
+    } finally {
+        set_exception_handler($currentExceptionHandler);
+    }
+
+    $uncaught = ['type' => E_ERROR, 'message' => "Uncaught LogicException: went wrong in {$exception->getFile()}:{$exception->getLine()}", 'file' => $exception->getFile(), 'line' => $exception->getLine()];
+    $userError = ['type' => E_USER_ERROR, 'message' => 'user error', 'file' => __FILE__, 'line' => 5];
+
+    $sentMessages = fn (): array => array_column(array_column($sender->payloads, 'exception'), 'message');
+
+    $client->report(new RuntimeException('deferred before the uncaught exception'));
+    ErrorHandlers::handleFatal($uncaught);
+
+    expect($sentMessages())->toBe(['went wrong', 'deferred before the uncaught exception']);
+
+    $client->report(new RuntimeException('deferred before the user error'));
+    ErrorHandlers::handleFatal($userError);
+
+    expect($sentMessages())->toBe(['went wrong', 'deferred before the uncaught exception', 'deferred before the user error']);
+
+    ErrorHandlers::handleFatal($uncaught);
+    ErrorHandlers::handleFatal($userError);
+    $client->flush();
+
+    expect($sentMessages())->toBe(['went wrong', 'deferred before the uncaught exception', 'deferred before the user error']);
+});
+
+it('does not report a handed over error that is no fatal, is malformed or was sent already, without warnings', function () {
     [$client, $sender] = makeClient();
     ErrorHandlers::useClient($client);
     $warnings = [];

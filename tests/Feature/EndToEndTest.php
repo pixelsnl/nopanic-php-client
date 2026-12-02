@@ -183,13 +183,14 @@ it('does not report a suppressed error when the previous handler ends the proces
         ->and($result['stdout'])->toBe("error-page:quiet\n");
 });
 
-it('reports a fatal once when a fatal handler of the platform hands it over and ends the process', function (string $fatal, string $class, string $message) {
+it('reports a fatal once and sends the deferred report when a fatal handler of the platform hands it over and ends the process', function (string $fatal, string $class, string $message) {
     $result = runScript('handle-fatal.php', $this->server, ['memory_limit=16M'], ['NOPANIC_TEST_FATAL' => $fatal]);
     $reports = receivedReports($this->server);
 
-    expect($reports)->toHaveCount(1)
+    expect($reports)->toHaveCount(2)
         ->and($reports[0]['exception']['class'])->toBe($class)
         ->and($reports[0]['exception']['message'])->toContain($message)
+        ->and($reports[1]['exception']['message'])->toBe('deferred earlier in the request')
         ->and($result['stdout'])->toBe("error-page\n")
         ->and($result['exitCode'])->toBe(1)
         ->and($result['stderr'])->not->toContain('Warning:');
@@ -198,13 +199,14 @@ it('reports a fatal once when a fatal handler of the platform hands it over and 
     'out of memory' => ['out-of-memory', 'ErrorException', 'Allowed memory size'],
 ]);
 
-it('reports a fatal once when a fatal handler of the platform hands it over and lets the shutdown continue', function (string $fatal, string $class, string $message) {
+it('reports a fatal and the deferred report once when a fatal handler of the platform hands it over and lets the shutdown continue', function (string $fatal, string $class, string $message) {
     $result = runScript('handle-fatal-without-exit.php', $this->server, ['memory_limit=16M'], ['NOPANIC_TEST_FATAL' => $fatal]);
     $reports = receivedReports($this->server);
 
-    expect($reports)->toHaveCount(1)
+    expect($reports)->toHaveCount(2)
         ->and($reports[0]['exception']['class'])->toBe($class)
         ->and($reports[0]['exception']['message'])->toContain($message)
+        ->and($reports[1]['exception']['message'])->toBe('deferred earlier in the request')
         ->and($result['stdout'])->toBe("error-page\n")
         ->and($result['exitCode'])->toBe(255)
         ->and($result['stderr'])->not->toContain('Warning:');

@@ -155,52 +155,41 @@ final class ErrorHandlers
 
     public static function handleShutdown(): void
     {
+        // Free the reserve before calling anything, since calling a function for
+        // the first time takes memory too.
         if (self::$memoryReserve !== null) {
             self::$memoryReserve = null;
         }
 
-        try {
-            $error = error_get_last();
-
-            // Calling a function for the first time takes memory too, so make
-            // room before anything else runs.
-            if ($error !== null && str_starts_with($error['message'], self::OUT_OF_MEMORY_MESSAGE)) {
-                self::raiseMemoryLimit();
-            }
-
-            self::reportFatalAndFlush(self::errorFrom($error));
-        } catch (Throwable) {
-        }
+        self::handleFatal(error_get_last());
     }
 
     /**
      * For platforms whose own fatal error handler runs before this shutdown
      * function and can end the process, such as WordPress. Pass it the error that
-     * error_get_last() returns. It reports the fatal right away, sends the
-     * deferred reports, and keeps the shutdown function from reporting the same
-     * fatal again. An error that is not fatal, or that was reported already, is
-     * left alone.
+     * error_get_last() returns. It reports the fatal error right away unless it is
+     * no fatal or was reported already (such as a rethrown uncaught exception),
+     * and it always sends the deferred reports. The shutdown function does the
+     * same afterwards, so nothing is sent twice.
      *
      * @param  array<array-key, mixed>|null  $error
      */
     public static function handleFatal(?array $error): void
     {
+        if (self::$memoryReserve !== null) {
+            self::$memoryReserve = null;
+        }
+
         try {
-            $fatal = self::errorFrom($error);
+            // Calling a function for the first time takes memory too, so make
+            // room before anything else runs.
+            $message = $error['message'] ?? null;
 
-            if ($fatal === null || ! self::isUnreportedFatal($fatal)) {
-                return;
-            }
-
-            if (self::$memoryReserve !== null) {
-                self::$memoryReserve = null;
-            }
-
-            if (str_starts_with($fatal['message'], self::OUT_OF_MEMORY_MESSAGE)) {
+            if (is_string($message) && str_starts_with($message, self::OUT_OF_MEMORY_MESSAGE)) {
                 self::raiseMemoryLimit();
             }
 
-            self::reportFatalAndFlush($fatal);
+            self::reportFatalAndFlush(self::errorFrom($error));
         } catch (Throwable) {
         }
     }

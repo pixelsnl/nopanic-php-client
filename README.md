@@ -320,7 +320,7 @@ Hand the error to NoPanic from inside that handler, before it shows anything:
 NoPanic\Client\Handlers\ErrorHandlers::handleFatal(error_get_last());
 ```
 
-`handleFatal()` reports the fatal error right away and sends the deferred reports. It does nothing for an error that is not fatal or that was already reported, such as a rethrown uncaught exception, and NoPanic's own shutdown function skips the fatal afterwards, so it is reported once either way. It never throws.
+`handleFatal()` reports the fatal error right away, unless it is not fatal or was already reported (such as a rethrown uncaught exception). Either way it sends the reports that were still waiting, such as an `E_USER_ERROR` or a handled exception you reported earlier in the request. When NoPanic's own shutdown function runs afterwards, it sends neither again. It never throws.
 
 ## License
 
