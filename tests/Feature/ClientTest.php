@@ -405,3 +405,72 @@ it('does not report a report that is being reported', function () {
 
     expect($sender->payloads)->toHaveCount(1);
 });
+
+/**
+ * A context provider that counts how often a payload is built.
+ */
+function countingProvider(): ContextProvider
+{
+    return new class implements ContextProvider
+    {
+        public int $calls = 0;
+
+        public function provide(): array
+        {
+            $this->calls++;
+
+            return [];
+        }
+    };
+}
+
+it('builds a deferred payload only for the reports that fit under the per-error cap', function () {
+    [$client, $sender, $store] = makeClient();
+    $provider = countingProvider();
+    $client->addContextProvider($provider);
+    $make = fn () => new ErrorException('Undefined variable $x', 0, E_WARNING, __FILE__, 1);
+
+    foreach (range(1, 50) as $ignored) {
+        $client->report($make());
+    }
+
+    expect($provider->calls)->toBe(3);
+
+    $client->flush();
+
+    expect($sender->payloads)->toHaveCount(3);
+    expect(array_column($sender->payloads, 'suppressed_count'))->toBe([0, 0, 0]);
+    $signature = ErrorException::class.'|'.__FILE__.'|1';
+    expect($store->get('nopanic:skipped:'.sha1($signature)))->toBe(47);
+});
+
+it('builds a payload to send right away only when the throttle lets it through', function () {
+    [$client, $sender, $store] = makeClient([], true);
+    $provider = countingProvider();
+    $client->addContextProvider($provider);
+    $make = fn () => new ErrorException('Undefined variable $x', 0, E_WARNING, __FILE__, 1);
+
+    foreach (range(1, 50) as $ignored) {
+        $client->report($make());
+    }
+
+    expect($provider->calls)->toBe(3);
+    expect($sender->payloads)->toHaveCount(3);
+    $signature = ErrorException::class.'|'.__FILE__.'|1';
+    expect($store->get('nopanic:skipped:'.sha1($signature)))->toBe(47);
+});
+
+it('drops identical warnings cheaply', function () {
+    [$client] = makeClient();
+    $make = fn () => new ErrorException('Undefined variable $x', 0, E_WARNING, __FILE__, 1);
+    $exceptions = array_map(fn () => $make(), range(1, 10000));
+
+    $started = microtime(true);
+    foreach ($exceptions as $exception) {
+        $client->report($exception);
+    }
+    $elapsed = microtime(true) - $started;
+
+    // Building every payload took over a second here; dropping them takes a few milliseconds.
+    expect($elapsed)->toBeLessThan(0.2);
+});
