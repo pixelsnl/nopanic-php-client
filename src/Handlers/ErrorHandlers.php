@@ -146,18 +146,23 @@ final class ErrorHandlers
             $errorInFlight = self::$errorInFlight;
             self::$errorInFlight = null;
 
+            $error = error_get_last();
+            $fatal = $error !== null && ($error['type'] & self::FATAL_TYPES) !== 0 && ! self::describes($errorInFlight, $error) && ! self::wasAlreadyReported($error)
+                ? $error
+                : null;
+
+            // The previous error handler itself can run out of memory, so make room
+            // before sending any report.
+            if ($fatal !== null && str_starts_with($fatal['message'], 'Allowed memory size of')) {
+                self::raiseMemoryLimit();
+            }
+
             if ($errorInFlight !== null) {
                 self::report($errorInFlight, true);
             }
 
-            $error = error_get_last();
-
-            if ($error !== null && ($error['type'] & self::FATAL_TYPES) !== 0 && ! self::describes($errorInFlight, $error) && ! self::wasAlreadyReported($error)) {
-                if (str_starts_with($error['message'], 'Allowed memory size of')) {
-                    self::raiseMemoryLimit();
-                }
-
-                self::report(new ErrorException($error['message'], 0, $error['type'], $error['file'], $error['line']), true);
+            if ($fatal !== null) {
+                self::report(new ErrorException($fatal['message'], 0, $fatal['type'], $fatal['file'], $fatal['line']), true);
             }
 
             self::$client?->flush();

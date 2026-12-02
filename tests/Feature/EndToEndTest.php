@@ -159,6 +159,21 @@ it('reports an error once when the previous handler ends the process', function 
         ->and($result['stderr'])->toBe('');
 });
 
+it('reports both the error and the out-of-memory fatal when the previous handler runs out of memory', function () {
+    $result = runScript('out-of-memory-handler.php', $this->server, ['memory_limit=16M']);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(2)
+        ->and($reports[0]['exception']['class'])->toBe('ErrorException')
+        ->and($reports[0]['exception']['message'])->toBe('before running out')
+        ->and($reports[1]['exception']['class'])->toBe('ErrorException')
+        ->and($reports[1]['exception']['message'])->toContain('Allowed memory size')
+        ->and($result['exitCode'])->toBe(255)
+        ->and(substr_count($result['stderr'], 'Fatal error:'))->toBe(1)
+        // PHP 8.5 prints a backtrace for fatals, which names our handler as the caller.
+        ->and($result['stderr'])->not->toContain(' in '.dirname(__DIR__, 2).'/src/');
+});
+
 it('does not report a suppressed error when the previous handler ends the process', function () {
     $result = runScript('exiting-handler-suppressed.php', $this->server);
 
