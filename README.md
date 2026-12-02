@@ -247,7 +247,7 @@ NoPanic can check your dependencies against known vulnerabilities. Run this dail
 0 3 * * * cd /var/www/app && vendor/bin/nopanic security-sync
 ```
 
-It sends the names and versions of the production packages in `composer.lock` and, when it exists, `package-lock.json` (both read from `applicationPath`), plus the stage, PHP version, framework and application version. Nothing else leaves your server: no source code and no environment variables. It only sends when something changed since the last run or when the last run was more than 24 hours ago. Use `--force` to send regardless.
+It sends the names and versions of the production packages from `composer.lock` and, when it exists, all packages from `package-lock.json` with the dev dependencies flagged (both files are read from `applicationPath`), plus the stage, PHP version, framework and application version. Nothing else leaves your server: no source code and no environment variables. It only sends when something changed since the last run or when the last run was more than 24 hours ago. Use `--force` to send regardless.
 
 ## Building on this package
 
