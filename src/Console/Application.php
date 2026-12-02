@@ -46,7 +46,7 @@ final class Application
             return 0;
         }
 
-        if ($command !== 'test' && $command !== 'deploy') {
+        if (! in_array($command, ['test', 'deploy', 'security-sync'], true)) {
             $this->help();
 
             return 1;
@@ -62,9 +62,11 @@ final class Application
 
         $config = $this->config($options);
 
-        return $command === 'test'
-            ? (new TestCommand($this->output))->run($config)
-            : (new DeployCommand($this->output, $this->workingDirectory))->run($config, $options);
+        return match ($command) {
+            'test' => (new TestCommand($this->output))->run($config),
+            'deploy' => (new DeployCommand($this->output, $this->workingDirectory))->run($config, $options),
+            default => (new SecuritySyncCommand($this->output))->run($config, $options),
+        };
     }
 
     /**
@@ -166,6 +168,7 @@ final class Application
         $this->output->line('Usage:');
         $this->output->line('  nopanic test [--key=KEY]');
         $this->output->line('  nopanic deploy [--version=VERSION] [--commit=SHA] [--key=KEY]');
+        $this->output->line('  nopanic security-sync [--force] [--key=KEY]');
         $this->output->line();
         $this->output->line('The key comes from --key, then NOPANIC_KEY, then a nopanic.php in the current directory that returns an array of options.');
     }
