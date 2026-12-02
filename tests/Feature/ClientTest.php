@@ -1,5 +1,6 @@
 <?php
 
+use Composer\InstalledVersions;
 use NoPanic\Client\Client;
 use NoPanic\Client\Config;
 use NoPanic\Client\Contracts\ContextProvider;
@@ -20,6 +21,17 @@ function makeClient(array $options = [], bool $isCli = false): array
     $store = new MemoryStore;
 
     return [new Client($config, $sender, $store, $isCli), $sender, $store];
+}
+
+/**
+ * The version that ReportFactory puts in the notifier: the installed version, or
+ * "dev" on a branch checkout. On a tag checkout it is the tag.
+ */
+function expectedPackageVersion(): string
+{
+    $version = InstalledVersions::getPrettyVersion('nopanic/php');
+
+    return $version === null || str_starts_with($version, 'dev-') ? 'dev' : $version;
 }
 
 class ClientTestIgnoredException extends RuntimeException {}
@@ -286,7 +298,7 @@ it('adds the package to a custom notifier', function () {
 
     $client->report(new RuntimeException('Boom'), true);
 
-    expect($sender->payloads[0]['notifier'])->toBe('nopanic/wordpress 1.0.0 (nopanic/php dev)');
+    expect($sender->payloads[0]['notifier'])->toBe('nopanic/wordpress 1.0.0 (nopanic/php '.expectedPackageVersion().')');
 });
 
 it('names itself as notifier without a custom notifier', function () {
@@ -294,7 +306,7 @@ it('names itself as notifier without a custom notifier', function () {
 
     $client->report(new RuntimeException('Boom'), true);
 
-    expect($sender->payloads[0]['notifier'])->toBe('nopanic/php dev');
+    expect($sender->payloads[0]['notifier'])->toBe('nopanic/php '.expectedPackageVersion());
 });
 
 it('does not report a report that is being reported', function () {
