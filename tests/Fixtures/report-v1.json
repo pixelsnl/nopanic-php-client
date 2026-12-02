@@ -1,0 +1,70 @@
+{
+    "notifier": "nopanic/php x.y.z",
+    "seen_at": 1700000000000,
+    "stage": "production",
+    "application_version": null,
+    "language_version": "x.y.z",
+    "framework": "php",
+    "framework_version": null,
+    "exception": {
+        "class": "RuntimeException",
+        "message": "Order 42 could not be charged",
+        "code": 0,
+        "level": "error",
+        "previous": []
+    },
+    "frames": [
+        {
+            "file": "/tests/Feature/FixtureTest.php",
+            "line": 1,
+            "class": null,
+            "method": "failOrders",
+            "application_frame": true,
+            "code_snippet": {
+                "1": "<code>"
+            }
+        }
+    ],
+    "entry_point": {
+        "type": "web",
+        "identifier": "GET orders/{order}",
+        "handler": null,
+        "url": "http://localhost/orders/42"
+    },
+    "attributes": {
+        "environment": {
+            "php_version": "x.y.z",
+            "sapi": "cli",
+            "os": "Linux",
+            "memory_limit": "128M"
+        },
+        "request": {
+            "method": "GET",
+            "url": "http://localhost/orders/42",
+            "query": [],
+            "headers": {
+                "host": [
+                    "localhost"
+                ],
+                "user-agent": [
+                    "Fixture"
+                ]
+            },
+            "ip": "127.0.0.1"
+        }
+    },
+    "user": {
+        "id": 42
+    },
+    "events": [
+        {
+            "type": "log",
+            "at": 1700000000000,
+            "data": {
+                "level": "warning",
+                "message": "Order lookup was slow"
+            }
+        }
+    ],
+    "suppressed_count": 0
+}

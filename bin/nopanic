@@ -1,0 +1,18 @@
+#!/usr/bin/env php
+<?php
+
+foreach ([__DIR__.'/../../../autoload.php', __DIR__.'/../vendor/autoload.php'] as $autoloader) {
+    if (is_file($autoloader)) {
+        require $autoloader;
+
+        break;
+    }
+}
+
+if (! class_exists(NoPanic\Client\Console\Application::class)) {
+    fwrite(STDERR, "Could not find the Composer autoloader. Run composer install first.\n");
+
+    exit(1);
+}
+
+exit((new NoPanic\Client\Console\Application)->run($argv));

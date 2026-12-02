@@ -1,0 +1,47 @@
+{
+    "name": "nopanic/php",
+    "description": "NoPanic client for PHP.",
+    "license": "MIT",
+    "type": "library",
+    "require": {
+        "php": "^8.2",
+        "ext-json": "*"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.0",
+        "pestphp/pest": "^3.0|^4.0",
+        "phpstan/phpstan": "^2.0",
+        "psr/log": "^3.0"
+    },
+    "suggest": {
+        "ext-curl": "Sends reports with a short timeout.",
+        "ext-apcu": "Shares rate limiting between requests.",
+        "psr/log": "Records PSR-3 log lines as events in the trail of the next report (psr/log versions 1, 2 and 3 are supported)."
+    },
+    "autoload": {
+        "psr-4": {
+            "NoPanic\\Client\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "NoPanic\\Client\\Tests\\": "tests/"
+        }
+    },
+    "bin": [
+        "bin/nopanic"
+    ],
+    "scripts": {
+        "test": "vendor/bin/pest",
+        "format": "vendor/bin/pint",
+        "analyse": "vendor/bin/phpstan analyse"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
