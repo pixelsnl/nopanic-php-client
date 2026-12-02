@@ -95,7 +95,7 @@ class RequestContext implements ContextProvider
         $segments = explode('/', $path);
 
         foreach ($segments as $index => $segment) {
-            if (ctype_digit($segment) || preg_match(self::UUID_PATTERN, $segment) === 1) {
+            if (preg_match('/^\d+$/D', $segment) === 1 || preg_match(self::UUID_PATTERN, $segment) === 1) {
                 $segments[$index] = '{id}';
             }
         }
