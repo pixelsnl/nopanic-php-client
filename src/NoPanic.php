@@ -18,6 +18,8 @@ final class NoPanic
         self::$client = $client;
 
         try {
+            ErrorHandlers::useClient($client);
+
             if ($client->config()->isActive()) {
                 ErrorHandlers::register($client);
             }

@@ -28,15 +28,23 @@ final class ErrorHandlers
 
     private static ?string $memoryReserve = null;
 
-    /** @var (callable(int, string, string, int): bool)|null */
+    /** @var (callable(int, string, string, int): mixed)|null */
     private static $previousErrorHandler = null;
 
     /** @var (callable(Throwable): void)|null */
     private static $previousExceptionHandler = null;
 
-    public static function register(Client $client): void
+    /**
+     * Makes the handlers report through this client, whether or not they are registered yet.
+     */
+    public static function useClient(Client $client): void
     {
         self::$client = $client;
+    }
+
+    public static function register(Client $client): void
+    {
+        self::useClient($client);
 
         if (self::$registered) {
             return;
@@ -45,7 +53,7 @@ final class ErrorHandlers
         self::$registered = true;
         self::$memoryReserve = str_repeat(' ', 32 * 1024);
 
-        /** @var (callable(int, string, string, int): bool)|null $previousError */
+        /** @var (callable(int, string, string, int): mixed)|null $previousError */
         $previousError = set_error_handler([self::class, 'handleError']);
         self::$previousErrorHandler = $previousError;
 
@@ -56,7 +64,7 @@ final class ErrorHandlers
         register_shutdown_function([self::class, 'handleShutdown']);
     }
 
-    public static function handleError(int $level, string $message, string $file = '', int $line = 0): bool
+    public static function handleError(int $level, string $message, string $file = '', int $line = 0): mixed
     {
         try {
             if (self::shouldReportError($level, $file)) {
@@ -67,7 +75,7 @@ final class ErrorHandlers
 
         $previous = self::$previousErrorHandler;
 
-        return $previous === null ? false : (bool) $previous($level, $message, $file, $line);
+        return $previous === null ? false : $previous($level, $message, $file, $line);
     }
 
     public static function handleException(Throwable $exception): void

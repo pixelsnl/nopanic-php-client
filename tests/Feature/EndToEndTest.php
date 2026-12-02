@@ -131,7 +131,8 @@ it('reports a warning and lets the script continue', function () {
         ->and($reports[0]['exception']['class'])->toBe('ErrorException')
         ->and($reports[0]['exception']['message'])->toBe('careful now')
         ->and($result['exitCode'])->toBe(0)
-        ->and($result['stdout'])->toBe("continued\n");
+        ->and($result['stdout'])->toBe("continued\n")
+        ->and($result['stderr'])->toContain('Warning: careful now');
 });
 
 it('skips suppressed and masked errors but still calls the previous handler', function () {
@@ -149,6 +150,28 @@ it('calls the previous error and exception handlers after reporting', function (
         ->and(array_column(array_column($reports, 'exception'), 'class'))->toBe(['ErrorException', 'LogicException'])
         ->and($result['stdout'])->toBe("error-handler:careful now\nexception-handler:went wrong\n")
         ->and($result['stderr'])->toBe('');
+});
+
+it('does not let PHP handle an error the previous handler returned null for', function () {
+    $result = runScript('previous-handler-null.php', $this->server);
+
+    expect(receivedReports($this->server))->toHaveCount(1)
+        ->and($result['stdout'])->toBe("handled:careful now\n")
+        ->and($result['stderr'])->not->toContain('Warning:');
+});
+
+it('reports through the most recent client when init is called again', function () {
+    $result = runScript('reinit-inactive.php', $this->server);
+
+    expect($this->server->requests())->toBe([])
+        ->and($result['stdout'])->toBe("done\n");
+});
+
+it('registers the handlers only once when init is called twice', function () {
+    $result = runScript('reinit-active.php', $this->server);
+
+    expect(receivedReports($this->server))->toHaveCount(1)
+        ->and($result['stdout'])->toBe("done\n");
 });
 
 it('does nothing before init and registers no handlers for an inactive config', function () {
