@@ -186,6 +186,53 @@ it('skips a context provider that throws and still sends', function () {
     expect($sender->payloads[0]['attributes'])->toHaveKey('environment');
 });
 
+it('skips context from providers that return the wrong shape without warnings', function () {
+    [$client, $sender] = makeClient();
+    $wrongShapes = [
+        ['attributes' => 'x'],
+        ['attributes' => ['g' => 'x'], 'user' => 'bob', 'entry_point' => 5],
+    ];
+
+    foreach ($wrongShapes as $shape) {
+        $client->addContextProvider(new class($shape) implements ContextProvider
+        {
+            public function __construct(private array $shape) {}
+
+            public function provide(): array
+            {
+                return $this->shape;
+            }
+        });
+    }
+    $client->addContextProvider(new class implements ContextProvider
+    {
+        public function provide(): array
+        {
+            return ['attributes' => ['custom' => ['a' => 1]]];
+        }
+    });
+
+    $warnings = [];
+    set_error_handler(function (int $severity, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+
+    try {
+        $client->report(new RuntimeException('Boom'), true);
+        $client->report(new RuntimeException('Again'), true);
+    } finally {
+        restore_error_handler();
+    }
+
+    expect($warnings)->toBe([]);
+    expect($sender->payloads)->toHaveCount(2);
+    expect($sender->payloads[0]['attributes']['custom'])->toBe(['a' => 1]);
+    expect($sender->payloads[0]['user'])->toBeNull();
+    expect($sender->payloads[0]['entry_point']['type'])->toBe('web');
+});
+
 it('still sends when the frame detector throws', function () {
     [$client, $sender] = makeClient();
     $client->applicationFrames(function (string $path): bool {

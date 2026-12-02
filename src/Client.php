@@ -254,16 +254,23 @@ class Client
         foreach (array_merge($this->builtInProviders, $this->providers) as $provider) {
             try {
                 $provided = $provider->provide();
+                $providedAttributes = [];
+
+                foreach ($this->arrayOf($provided['attributes'] ?? null) as $group => $values) {
+                    if (is_array($values)) {
+                        $providedAttributes[$group] = array_replace($attributes[$group] ?? [], $values);
+                    }
+                }
+
+                $providedEntryPoint = $this->arrayOf($provided['entry_point'] ?? null);
+                $providedUser = $this->arrayOf($provided['user'] ?? null);
             } catch (Throwable) {
                 continue;
             }
 
-            foreach ($provided['attributes'] ?? [] as $group => $values) {
-                $attributes[$group] = array_replace($attributes[$group] ?? [], $values);
-            }
-
-            $entryPoint = array_replace($entryPoint, $provided['entry_point'] ?? []);
-            $user = array_replace($user, $provided['user'] ?? []);
+            $attributes = array_replace($attributes, $providedAttributes);
+            $entryPoint = array_replace($entryPoint, $providedEntryPoint);
+            $user = array_replace($user, $providedUser);
         }
 
         foreach ($this->manualAttributes as $group => $values) {
@@ -278,6 +285,14 @@ class Client
             'attributes' => $attributes,
             'user' => $this->config->sendUser && $user !== [] ? $user : null,
         ];
+    }
+
+    /**
+     * @return array<array-key, mixed>
+     */
+    private function arrayOf(mixed $value): array
+    {
+        return is_array($value) ? $value : [];
     }
 
     /**
