@@ -151,6 +151,18 @@ it('returns null quickly and without warnings when nothing listens', function (S
     expect($warnings)->toBe([]);
 })->with('senders');
 
+it('returns null within the timeout plus the connect timeout when the endpoint is slow', function (Sender $sender) {
+    $server = new IngestServer;
+    $server->respondWith(202, [], 3);
+    $transport = new Transport(transportConfig($server->url(), 1), $sender, new MemoryStore);
+
+    $started = microtime(true);
+    $status = $transport->sendReport(['a' => 1]);
+
+    expect($status)->toBeNull();
+    expect(microtime(true) - $started)->toBeLessThan(2.5);
+})->with('senders');
+
 it('never throws when the sender throws', function () {
     $sender = new class implements Sender
     {

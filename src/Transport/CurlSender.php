@@ -44,7 +44,6 @@ final class CurlSender implements Sender
 
             $result = curl_exec($handle);
             $status = curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-            curl_close($handle);
 
             if ($result === false || $status < 100) {
                 return null;

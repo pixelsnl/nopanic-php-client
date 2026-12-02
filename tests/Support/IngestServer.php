@@ -79,9 +79,9 @@ final class IngestServer
     /**
      * @param  array<string, string>  $headers
      */
-    public function respondWith(int $status, array $headers = []): void
+    public function respondWith(int $status, array $headers = [], int $sleepSeconds = 0): void
     {
-        file_put_contents($this->statusFile, json_encode(['status' => $status, 'headers' => $headers]));
+        file_put_contents($this->statusFile, json_encode(['status' => $status, 'headers' => $headers, 'sleep' => $sleepSeconds]));
     }
 
     public function stop(): void
