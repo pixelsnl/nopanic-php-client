@@ -325,6 +325,12 @@ class Client
         $this->shutdownRegistered = true;
 
         register_shutdown_function(function (): void {
+            // A report deferred after this flush, for example from a later
+            // shutdown function, needs a shutdown flush of its own. Resetting it
+            // here rather than in flush() keeps workers that flush after every
+            // request from registering a shutdown function each time.
+            $this->shutdownRegistered = false;
+
             try {
                 $this->flush();
             } catch (Throwable) {

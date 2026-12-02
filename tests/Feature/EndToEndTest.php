@@ -147,6 +147,14 @@ it('reports a warning and lets the script continue', function () {
         ->and($result['stderr'])->toContain('Warning: careful now');
 });
 
+it('sends a report that is deferred after the shutdown flush already ran', function () {
+    $result = runScript('late-shutdown-warning.php', $this->server);
+    $reports = receivedReports($this->server);
+
+    expect(array_column(array_column($reports, 'exception'), 'message'))->toBe(['during the request', 'in a later shutdown function'])
+        ->and($result['stdout'])->toBe("done\n");
+});
+
 it('skips suppressed and masked errors but still calls the previous handler', function () {
     $result = runScript('suppressed.php', $this->server);
 
