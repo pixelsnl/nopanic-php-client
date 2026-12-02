@@ -16,6 +16,8 @@ final class Transport
 
     private int $pausedUntil = 0;
 
+    private bool $isUnreachable = false;
+
     private Closure $clock;
 
     /**
@@ -41,7 +43,7 @@ final class Transport
     public function sendReport(array $payload): ?int
     {
         try {
-            if ($this->isPaused()) {
+            if ($this->isUnreachable || $this->isPaused()) {
                 return null;
             }
 
@@ -59,6 +61,10 @@ final class Transport
             );
 
             if ($response === null) {
+                // A network failure or timeout: do not let every further report
+                // of this process wait for the endpoint as well.
+                $this->isUnreachable = true;
+
                 return null;
             }
 

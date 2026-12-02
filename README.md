@@ -97,7 +97,7 @@ Options of the wrong type are ignored and the default is used.
 
 ### Rate limiting
 
-Each distinct error (class, file and line) is sent at most `reportsPerErrorPerMinute` times per minute. The counters live in APCu when it is available, otherwise in files in the system temp directory, and in memory when that directory cannot be written. The number of occurrences that were not sent is attached to the next report that does go out. A `429` response with a `Retry-After` header pauses sending for that many seconds (at most an hour).
+Each distinct error (class, file and line) is sent at most `reportsPerErrorPerMinute` times per minute. The counters live in APCu when it is available, otherwise in files in the system temp directory, and in memory when that directory cannot be written. The number of occurrences that were not sent is attached to the next report that does go out. A `429` response with a `Retry-After` header pauses sending for that many seconds (at most an hour). When NoPanic cannot be reached or does not answer in time, the process sends no further reports, so an unreachable endpoint delays a request or command at most once.
 
 A report that is larger than 900000 bytes first loses its events, then the request body, and is not sent when it is still too large.
 

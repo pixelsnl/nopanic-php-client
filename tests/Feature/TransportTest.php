@@ -163,6 +163,46 @@ it('returns null within the timeout plus the connect timeout when the endpoint i
     expect(microtime(true) - $started)->toBeLessThan(2.5);
 })->with('senders');
 
+it('waits for an unreachable endpoint only once per process', function (Sender $sender) {
+    $server = new IngestServer;
+    $server->respondWith(202, [], 3);
+    $transport = new Transport(transportConfig($server->url(), 1), $sender, new MemoryStore);
+
+    $started = microtime(true);
+    $statuses = [$transport->sendReport(['a' => 1]), $transport->sendReport(['a' => 2]), $transport->sendReport(['a' => 3])];
+
+    expect($statuses)->toBe([null, null, null]);
+    expect(microtime(true) - $started)->toBeLessThan(2.5);
+})->with('senders');
+
+it('skips further reports after a network failure but keeps posting for the cli', function () {
+    $sender = new class implements Sender
+    {
+        /** @var list<string> */
+        public array $urls = [];
+
+        public function send(string $url, array $headers, string $body, float $timeoutSeconds): ?Response
+        {
+            $this->urls[] = $url;
+
+            return null;
+        }
+    };
+    $store = new MemoryStore;
+    $transport = new Transport(transportConfig('http://127.0.0.1:1/api/v1/reports'), $sender, $store);
+
+    $transport->sendReport(['a' => 1]);
+    $transport->sendReport(['a' => 2]);
+    $transport->post('deploys', ['a' => 3], 1.0);
+
+    expect($sender->urls)->toBe(['http://127.0.0.1:1/api/v1/reports', 'http://127.0.0.1:1/api/v1/deploys']);
+
+    // The failure is remembered in memory only, not in the shared store.
+    (new Transport(transportConfig('http://127.0.0.1:1/api/v1/reports'), $sender, $store))->sendReport(['a' => 4]);
+
+    expect($sender->urls)->toHaveCount(3);
+});
+
 it('never throws when the sender throws', function () {
     $sender = new class implements Sender
     {
