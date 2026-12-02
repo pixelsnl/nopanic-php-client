@@ -1,0 +1,174 @@
+<?php
+
+use NoPanic\Client\NoPanic;
+use NoPanic\Client\Tests\Support\IngestServer;
+
+/**
+ * @param  list<string>  $ini
+ * @return array{stdout: string, stderr: string, exitCode: int}
+ */
+function runScript(string $name, IngestServer $server, array $ini = []): array
+{
+    $command = [PHP_BINARY, '-d', 'display_errors=stderr'];
+
+    foreach ($ini as $setting) {
+        array_push($command, '-d', $setting);
+    }
+
+    $command[] = __DIR__.'/../Fixtures/scripts/'.$name;
+
+    // The throttle store lives in the temp dir, so give every run its own.
+    $tempDir = sys_get_temp_dir().'/nopanic-e2e-'.bin2hex(random_bytes(6));
+    mkdir($tempDir);
+
+    $process = proc_open(
+        $command,
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        array_merge(getenv(), [
+            'NOPANIC_KEY' => 'test-key',
+            'NOPANIC_ENDPOINT' => $server->url(),
+            'NOPANIC_STAGE' => 'production',
+            'TMPDIR' => $tempDir,
+        ]),
+    );
+
+    expect($process)->toBeResource();
+
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+
+    $stdout = '';
+    $stderr = '';
+    $exitCode = -1;
+    $deadline = microtime(true) + 30;
+
+    while (true) {
+        $stdout .= (string) stream_get_contents($pipes[1]);
+        $stderr .= (string) stream_get_contents($pipes[2]);
+        $status = proc_get_status($process);
+
+        if (! $status['running']) {
+            $exitCode = $status['exitcode'];
+            $stdout .= (string) stream_get_contents($pipes[1]);
+            $stderr .= (string) stream_get_contents($pipes[2]);
+
+            break;
+        }
+
+        if (microtime(true) > $deadline) {
+            proc_terminate($process);
+
+            break;
+        }
+
+        usleep(20000);
+    }
+
+    proc_close($process);
+
+    foreach (glob($tempDir.'/{,*/}*', GLOB_BRACE) ?: [] as $leftover) {
+        is_file($leftover) && unlink($leftover);
+    }
+
+    foreach (glob($tempDir.'/*', GLOB_ONLYDIR) ?: [] as $directory) {
+        rmdir($directory);
+    }
+
+    rmdir($tempDir);
+
+    return ['stdout' => $stdout, 'stderr' => $stderr, 'exitCode' => $exitCode];
+}
+
+/**
+ * @return list<array<string, mixed>>
+ */
+function receivedReports(IngestServer $server): array
+{
+    return array_map(
+        static fn (array $request): array => json_decode($request['body'], true),
+        $server->requests(),
+    );
+}
+
+beforeEach(function () {
+    $this->server = new IngestServer;
+});
+
+afterEach(function () {
+    $this->server->stop();
+});
+
+it('reports an uncaught exception exactly once and keeps the exit code', function () {
+    $result = runScript('uncaught.php', $this->server);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe('RuntimeException')
+        ->and($reports[0]['exception']['message'])->toBe('boom uncaught')
+        ->and($result['exitCode'])->toBe(255)
+        ->and($result['stdout'])->toBe('')
+        ->and($result['stderr'])->toContain('Uncaught RuntimeException: boom uncaught');
+});
+
+it('reports a fatal error from the shutdown function as an ErrorException', function () {
+    $result = runScript('fatal.php', $this->server, ['memory_limit=16M']);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe('ErrorException')
+        ->and($reports[0]['exception']['message'])->toContain('Allowed memory size')
+        ->and($result['exitCode'])->toBe(255)
+        ->and($result['stdout'])->toBe('');
+});
+
+it('reports a warning and lets the script continue', function () {
+    $result = runScript('warning.php', $this->server);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(1)
+        ->and($reports[0]['exception']['class'])->toBe('ErrorException')
+        ->and($reports[0]['exception']['message'])->toBe('careful now')
+        ->and($result['exitCode'])->toBe(0)
+        ->and($result['stdout'])->toBe("continued\n");
+});
+
+it('skips suppressed and masked errors but still calls the previous handler', function () {
+    $result = runScript('suppressed.php', $this->server);
+
+    expect($this->server->requests())->toBe([])
+        ->and($result['stdout'])->toBe("previous:quiet\nprevious:old\ndone\n");
+});
+
+it('calls the previous error and exception handlers after reporting', function () {
+    $result = runScript('previous-handler.php', $this->server);
+    $reports = receivedReports($this->server);
+
+    expect($reports)->toHaveCount(2)
+        ->and(array_column(array_column($reports, 'exception'), 'class'))->toBe(['ErrorException', 'LogicException'])
+        ->and($result['stdout'])->toBe("error-handler:careful now\nexception-handler:went wrong\n")
+        ->and($result['stderr'])->toBe('');
+});
+
+it('does nothing before init and registers no handlers for an inactive config', function () {
+    NoPanic::report(new RuntimeException('ignored'));
+    NoPanic::context('group', ['a' => 1]);
+    NoPanic::user(['id' => 1]);
+    NoPanic::event('type', []);
+    NoPanic::entryPoint('web', 'GET /');
+
+    expect(NoPanic::client())->toBeNull();
+
+    $before = set_error_handler(static fn (): bool => false);
+    restore_error_handler();
+
+    $client = NoPanic::init(['key' => 'test-key', 'stage' => 'local']);
+
+    $after = set_error_handler(static fn (): bool => false);
+    restore_error_handler();
+
+    expect($client->config()->isActive())->toBeFalse()
+        ->and(NoPanic::client())->toBe($client)
+        ->and($after)->toBe($before);
+});
