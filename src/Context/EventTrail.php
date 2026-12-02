@@ -51,7 +51,23 @@ class EventTrail
         $maxLength = 2000;
 
         return array_map(function ($value) use ($maxLength) {
-            return is_string($value) ? mb_substr($value, 0, $maxLength) : $value;
+            return is_string($value) ? self::capString($value, $maxLength, function_exists('mb_substr')) : $value;
         }, $data);
+    }
+
+    /**
+     * Caps a string to a number of characters without needing ext-mbstring.
+     */
+    public static function capString(string $value, int $maxLength, bool $useMbstring = true): string
+    {
+        if ($useMbstring) {
+            return mb_substr($value, 0, $maxLength);
+        }
+
+        if (preg_match('/^.{0,'.max(0, $maxLength).'}/us', $value, $matches) === 1) {
+            return $matches[0];
+        }
+
+        return substr($value, 0, $maxLength);
     }
 }

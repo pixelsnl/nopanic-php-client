@@ -32,3 +32,16 @@ it('flushes all events', function () {
 
     expect($trail->all())->toBe([]);
 });
+
+it('caps multibyte strings without mbstring and without splitting a character', function () {
+    $capped = EventTrail::capString('éééééé', 3, false);
+
+    expect($capped)->toBe('ééé')
+        ->and(EventTrail::capString('éééééé', 3, true))->toBe('ééé');
+});
+
+it('caps invalid utf-8 without mbstring and does not throw', function () {
+    $capped = EventTrail::capString("ab\xB1\xB2cdef", 4, false);
+
+    expect($capped)->toBe("ab\xB1\xB2");
+});
