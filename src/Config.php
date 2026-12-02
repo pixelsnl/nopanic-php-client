@@ -14,7 +14,7 @@ final class Config
     public string $endpoint = self::DEFAULT_ENDPOINT;
 
     /** @var list<string> */
-    public array $enabledEnvironments = ['production', 'staging'];
+    public array $enabledEnvironments = ['production', 'prod', 'staging'];
 
     public string $stage = 'production';
 
@@ -84,10 +84,14 @@ final class Config
     private function __construct() {}
 
     /**
+     * Options are named in camelCase. The snake_case spelling of each option is
+     * accepted too; when both are given, camelCase wins.
+     *
      * @param  array<string, mixed>  $options
      */
     public static function fromArray(array $options = []): self
     {
+        $options = self::normaliseOptionNames($options);
         $config = new self;
 
         $config->key = self::stringOption($options, 'key') ?? self::environment('NOPANIC_KEY');
@@ -138,9 +142,51 @@ final class Config
         return "{$scheme}://{$host}{$port}/api/v1/".ltrim($path, '/');
     }
 
+    /**
+     * Turns snake_case option names into camelCase, keeping a camelCase name that is given as well.
+     *
+     * @param  array<array-key, mixed>  $options
+     * @return array<array-key, mixed>
+     */
+    public static function normaliseOptionNames(array $options): array
+    {
+        $normalised = $options;
+
+        foreach ($options as $name => $value) {
+            if (! is_string($name) || ! str_contains($name, '_')) {
+                continue;
+            }
+
+            unset($normalised[$name]);
+            $camelCase = lcfirst(str_replace('_', '', ucwords(strtolower($name), '_')));
+
+            if (! array_key_exists($camelCase, $options)) {
+                $normalised[$camelCase] = $value;
+            }
+        }
+
+        return $normalised;
+    }
+
+    /**
+     * Reads the process environment, then $_SERVER and $_ENV, where dotenv
+     * loaders such as Symfony's put variables without calling putenv().
+     */
     private static function environment(string $name): ?string
     {
         $value = getenv($name);
+
+        if ($value === false) {
+            $value = null;
+
+            foreach ([$_SERVER, $_ENV] as $variables) {
+                if (isset($variables[$name]) && is_string($variables[$name])) {
+                    $value = $variables[$name];
+
+                    break;
+                }
+            }
+        }
 
         return is_string($value) && $value !== '' ? $value : null;
     }

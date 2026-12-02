@@ -109,7 +109,7 @@ final class Application
      */
     private function config(array $options): Config
     {
-        $fromFile = $this->loadFile();
+        $fromFile = Config::normaliseOptionNames($this->loadFile());
 
         foreach (self::ENVIRONMENT as $name => $variables) {
             foreach ($variables as $variable) {

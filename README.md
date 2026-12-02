@@ -20,7 +20,7 @@ Set your project key in the environment of the process:
 NOPANIC_KEY=np_your_key_here
 ```
 
-The key is read with `getenv()`. A `.env` file is not loaded by this package, so make sure your server, container or `.env` loader puts the variable in the process environment. You can also pass the key as an option.
+The key is read from the process environment (`getenv()`), and otherwise from `$_SERVER` and `$_ENV`, where dotenv loaders such as Symfony's put the variables of a `.env` file. A `.env` file is not loaded by this package, so make sure your server, container or `.env` loader sets the variable. You can also pass the key as an option.
 
 Then call `init()` as early as possible, for example right after the Composer autoloader:
 
@@ -40,7 +40,7 @@ The command sends a test exception, even when the package is not active in the c
 
 ## When does it send?
 
-The package never sends anything unless a key is set **and** the stage is in `enabledEnvironments` (by default `production` and `staging`). Without a key, or in any other stage, `init()` does not register any handler and `report()` sends nothing.
+The package never sends anything unless a key is set **and** the stage is in `enabledEnvironments` (by default `production`, `prod` and `staging`). Without a key, or in any other stage, `init()` does not register any handler and `report()` sends nothing.
 
 The stage is resolved in this order: the `stage` option, the `NOPANIC_STAGE` variable, the `APP_ENV` variable, and finally `production`. Because of that last fallback, a server that sets none of them counts as production.
 
@@ -68,14 +68,14 @@ NoPanic\Client\NoPanic::init([
 ]);
 ```
 
-Explicit options win over environment variables.
+Explicit options win over environment variables. The options are documented in camelCase, but the snake_case spelling (`send_user`, `enabled_environments`, `timeout_seconds`, ...) is accepted too. When both spellings of an option are given, camelCase wins.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `key` | `NOPANIC_KEY` | Your project key. Without a key nothing is sent. |
 | `endpoint` | `NOPANIC_ENDPOINT`, else `https://ingest.nopanic.app/api/v1/reports` | Where reports are posted. The `deploy` and `security-sync` commands use the scheme, host and port of it. |
 | `stage` | `NOPANIC_STAGE`, else `APP_ENV`, else `production` | Stage label shown in NoPanic. |
-| `enabledEnvironments` | `['production', 'staging']` | Stages in which anything is sent. |
+| `enabledEnvironments` | `['production', 'prod', 'staging']` | Stages in which anything is sent. `prod` is the production stage of Symfony. |
 | `applicationVersion` | `NOPANIC_APP_VERSION` | Version or commit of your application. |
 | `applicationPath` | Root of the Composer project | Base path. Frames below it (outside `vendor`) are application frames and get a code snippet, and file paths are shown relative to it. Also where `composer.lock` and `package-lock.json` are read for the security sync. |
 | `sendUser` | `true` | Include the user you set with `NoPanic::user()`. |

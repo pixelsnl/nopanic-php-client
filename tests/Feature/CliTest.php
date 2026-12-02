@@ -255,3 +255,13 @@ it('uses a nopanic.php that echoes without letting the echo reach the output', f
         ->and($result['stdout'])->not->toContain('noisy')
         ->and($this->server->requests()[0]['headers']['x-nopanic-key'])->toBe('file-key');
 });
+
+it('accepts snake_case options in nopanic.php', function () {
+    putenv('NOPANIC_ENDPOINT');
+    writeConfigFile($this->directory, ['key' => 'file-key', 'stage' => 'qa', 'enabled_environments' => ['qa'], 'endpoint' => $this->server->url()]);
+
+    $result = runCli(['deploy', '--version=1.0.0'], $this->directory);
+
+    expect($result['exitCode'])->toBe(0)
+        ->and($this->server->requests())->toHaveCount(1);
+});
